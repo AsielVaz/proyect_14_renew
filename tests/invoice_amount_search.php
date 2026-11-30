@@ -45,30 +45,33 @@ try {
         'La búsqueda textual existente debe conservarse.');
 
     $pdo->exec("INSERT INTO facturas VALUES
-        (700002, '2024-01-02 10:00:00', 'A', 'F-101', 100.00, NULL, '', '', '', '', 0, 1, 1, 1, 1, 1, 1, NULL),
-        (700003, '2024-01-02 10:00:00', 'A', 'F-102', 100.00, NULL, '', '', '', '', 0, 1, 1, 1, 1, 1, 1, '')");
+        (700002, '2026-11-01 00:00:00', 'A', 'F-101', 100.00, NULL, '', '', '', '', 0, 1, 1, 1, 1, 1, 1, NULL),
+        (700003, '2026-12-02 10:00:00', 'A', 'F-102', 100.00, NULL, '', '', '', '', 0, 1, 1, 1, 1, 1, 1, ''),
+        (700008, '2026-10-31 23:59:59', 'A', 'F-107', 100.00, NULL, '', '', '', '', 0, 1, 1, 1, 1, 1, NULL, NULL)");
     $ids = static fn (array $rows): array => array_map('intval', array_column($rows, 'id'));
     $assert($ids($repository->page('', 1, pendingStampOnly: true)['rows']) === [700002],
-        'Pendientes debe filtrar únicamente por sello SAT NULL.');
-    $assert($repository->page('', 1, dateFrom: '2024-02-01', pendingStampOnly: true)['rows'] === [],
+        'Pendientes debe exigir sello SAT NULL desde el 1 de noviembre inclusive.');
+    $assert($ids($repository->page('', 1, dateFrom: '2026-10-01', pendingStampOnly: true)['rows']) === [700002],
+        'Elegir una fecha anterior no debe incluir las facturas pendientes de octubre.');
+    $assert($repository->page('', 1, dateFrom: '2026-12-02', pendingStampOnly: true)['rows'] === [],
         'El filtro de pendientes debe respetar el rango de fechas.');
     $assert($ids($repository->exportRows('', pendingStampOnly: true)) === [700002],
         'El filtro de pendientes debe conservarse al exportar, incluso fuera de los últimos diez días.');
 
     $pdo->exec("INSERT INTO facturas VALUES
-        (700004, '2024-01-03 10:00:00', 'A', 'F-103', 100.00, NULL, '', '', '', '', 0, 1, 1, 1, 1, 1, NULL, NULL),
-        (700005, '2024-01-04 10:00:00', 'A', 'F-104', 100.00, 'UUID-AUTO', '', '', '', '', 0, 1, 1, 1, 1, 1, NULL, 'SELLO'),
-        (700006, '2024-01-03 10:00:00', 'A', 'F-105', 100.00, NULL, '', '', '', '', 0, 1, 1, 1, 1, 1, 0, NULL),
-        (700007, '2024-01-05 10:00:00', 'A', 'F-106', 101.00, NULL, '', '', '', '', 0, 1, 1, 1, 1, 1, NULL, NULL)");
-    $assert($ids($repository->page('', 1, automaticOnly: true)['rows']) === [700007, 700005, 700004],
-        'Automáticas debe aceptar solo usuario_crea NULL, incluso si otros registros usan cero.');
+        (700004, '2026-11-30 10:00:00', 'A', 'F-103', 100.00, NULL, '', '', '', '', 0, 1, 1, 1, 1, 1, NULL, NULL),
+        (700005, '2026-12-04 10:00:00', 'A', 'F-104', 100.00, 'UUID-AUTO', '', '', '', '', 0, 1, 1, 1, 1, 1, NULL, 'SELLO'),
+        (700006, '2026-12-03 10:00:00', 'A', 'F-105', 100.00, NULL, '', '', '', '', 0, 1, 1, 1, 1, 1, 0, NULL),
+        (700007, '2026-12-05 10:00:00', 'A', 'F-106', 101.00, NULL, '', '', '', '', 0, 1, 1, 1, 1, 1, NULL, NULL)");
+    $assert($ids($repository->page('', 1, automaticOnly: true)['rows']) === [700008, 700007, 700005, 700004],
+        'Automáticas debe aceptar solo usuario_crea NULL y conservar el historial al quitar Pendientes.');
     $assert($ids($repository->exportRows('', pendingStampOnly: true, automaticOnly: true)) === [700007, 700004],
         'La exportación debe conservar ambos filtros.');
     $assert($repository->countPendingStamp('', '', '') === 4, 'El conteo general debe incluir todos los pendientes.');
     $assert($repository->countPendingStamp('', '', '', automaticOnly: true) === 2
         && count($repository->page('', 1, 1, pendingStampOnly: true, automaticOnly: true)['rows']) === 1,
         'El contador exacto debe ser independiente de la paginación.');
-    $assert($repository->countPendingStamp('F-103', '2024-01-03', '2024-01-03', automaticOnly: true) === 1,
+    $assert($repository->countPendingStamp('F-103', '2026-11-30', '2026-11-30', automaticOnly: true) === 1,
         'El contador debe conservar la búsqueda y el rango de fechas.');
 } finally {
     foreach (['facturas', 'facturar_rel_complementos', 'usuarios', 'metodos_pago', 'formas_pago', 'claves_cortas', 'empresas', 'clientes'] as $table) {

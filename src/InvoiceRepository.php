@@ -10,6 +10,8 @@ use Throwable;
 
 final class InvoiceRepository
 {
+    private const PENDING_STAMP_START_DATE = '2026-11-01';
+
     public function __construct(private readonly PDO $pdo)
     {
     }
@@ -31,6 +33,9 @@ final class InvoiceRepository
         $where = 'WHERE f.razon <> 132';
         if ($pendingStampOnly) {
             $where .= ' AND f.sello_sat IS NULL';
+            if ($dateFrom < self::PENDING_STAMP_START_DATE) {
+                $dateFrom = self::PENDING_STAMP_START_DATE;
+            }
         }
         if ($automaticOnly) {
             $where .= ' AND f.usuario_crea IS NULL';
