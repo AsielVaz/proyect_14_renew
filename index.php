@@ -1162,6 +1162,7 @@ $companyData = null;
 $companyResult = null;
 $companySummary = null;
 $companyCapture = null;
+$renderCompanyCapture = $companyView === 'capture' && ($_GET['capture_format'] ?? '') === 'rendered';
 if ($companyModule) {
     try {
         $operatorId = current_operator_id();
@@ -1185,7 +1186,7 @@ if ($companyModule) {
                 $companyResult = company_panel_repository()->movements($companyId, $_GET, $companyPage, $operatorId);
             } elseif ($companyView === 'capture') {
                 $captureId = (int) ($_GET['capture_id'] ?? 0);
-                $companyCapture = company_panel_repository()->capture($companyId, $captureId, $operatorId);
+                $companyCapture = company_panel_repository()->capture($companyId, $captureId, $operatorId, $renderCompanyCapture);
                 $companyResult = company_panel_repository()->captureMovements($captureId, $companyPage);
             } elseif ($companyView === 'account') {
                 $companyResult = company_panel_repository()->accountMovements(
@@ -1723,10 +1724,37 @@ $passkeys = $securityModule ? passkey_repository()->publicCredentialsForUser(cur
                 <div class="pagination"><?php if (($companyResult['page'] ?? 1) > 1): ?><a class="button" href="?<?= e(http_build_query($baseQuery + ['page' => $companyResult['page'] - 1])) ?>">← Anterior</a><?php endif; ?><span>Página <?= e($companyResult['page'] ?? 1) ?></span><?php if ($companyResult['hasNext'] ?? false): ?><a class="button" href="?<?= e(http_build_query($baseQuery + ['page' => $companyResult['page'] + 1])) ?>">Siguiente →</a><?php endif; ?></div>
             </section>
         <?php elseif ($companyView === 'capture'): ?>
-            <?php $capturePageQuery = ['companies' => 'capture', 'id' => $companyData['id'], 'capture_id' => $companyCapture['id']]; ?>
+            <?php
+            $capturePageQuery = ['companies' => 'capture', 'id' => $companyData['id'], 'capture_id' => $companyCapture['id']];
+            if ($renderCompanyCapture) {
+                $capturePageQuery['capture_format'] = 'rendered';
+            }
+            $capturePreview = $renderCompanyCapture ? App\BankCapturePreview::html((string) $companyCapture['captura']) : null;
+            ?>
             <section class="report-intro"><p><a href="?companies=captures&amp;id=<?= e($companyData['id']) ?>">Capturas de <?= e($companyData['razon']) ?></a> · Captura #<?= e($companyCapture['id']) ?></p><span class="operation-badge"><?= e(($companyCapture['banco'] ?: 'Banco') . ' · ' . ($companyCapture['nombre_corto'] ?: ('Cuenta #' . $companyCapture['cuenta_id']))) ?></span></section>
             <div class="company-summary-grid capture-summary"><article><span>Movimientos</span><strong><?= number_format((int) ($companyCapture['summary']['movimientos'] ?? 0)) ?></strong></article><article><span>Depósitos</span><strong><?= e(report_value($companyCapture['summary']['depositos'] ?? 0, 'money')) ?></strong></article><article><span>Retiros</span><strong><?= e(report_value($companyCapture['summary']['retiros'] ?? 0, 'money')) ?></strong></article><article><span>Fecha de captura</span><strong><?= e(display_date(trim((string) ($companyCapture['fecha'] . ' ' . $companyCapture['hora'])), true)) ?></strong></article></div>
-            <section class="panel"><div class="panel-heading"><div><p class="eyebrow">Contenido importado</p><h2>Archivo bancario original</h2><p class="panel-copy"><?php if ((int) $companyCapture['captura_longitud'] > 50000): ?>Vista limitada a los primeros 50,000 caracteres de <?= number_format((int) $companyCapture['captura_longitud']) ?>.<?php else: ?>Contenido completo almacenado en la captura.<?php endif; ?></p></div><a class="button" href="?companies=captures&amp;id=<?= e($companyData['id']) ?>">Volver</a></div><pre class="capture-raw"><?= e($companyCapture['captura']) ?></pre></section>
+            <section class="panel">
+                <div class="panel-heading">
+                    <div>
+                        <p class="eyebrow">Contenido importado</p>
+                        <h2>Archivo bancario original</h2>
+                        <?php if (!$renderCompanyCapture && (int) $companyCapture['captura_longitud'] > 50000): ?>
+                            <p class="panel-copy">Vista limitada a los primeros 50,000 caracteres de <?= number_format((int) $companyCapture['captura_longitud']) ?>.</p>
+                        <?php endif; ?>
+                    </div>
+                    <div class="panel-actions">
+                        <a class="button" href="?<?= e(http_build_query(array_replace($capturePageQuery, ['capture_format' => $renderCompanyCapture ? null : 'rendered']))) ?>"><?= $renderCompanyCapture ? 'Ver texto original' : 'Ver captura renderizada' ?></a>
+                        <a class="button" href="?companies=captures&amp;id=<?= e($companyData['id']) ?>">Volver</a>
+                    </div>
+                </div>
+                <?php if ($capturePreview !== null): ?>
+                    <iframe class="capture-preview" title="Contenido de la captura bancaria" sandbox srcdoc="<?= e($capturePreview) ?>"></iframe>
+                <?php elseif (trim((string) $companyCapture['captura']) !== ''): ?>
+                    <pre class="capture-raw"><?= e($companyCapture['captura']) ?></pre>
+                <?php else: ?>
+                    <p class="empty">La captura no tiene contenido original guardado.</p>
+                <?php endif; ?>
+            </section>
             <section class="panel"><div class="panel-heading"><div><p class="eyebrow">Desglose</p><h2>Movimientos de la captura</h2></div></div><div class="table-wrap"><table class="movement-table"><thead><tr><th>Movimiento</th><th>Fecha</th><th>Referencia / descripción</th><th>Depósito</th><th>Retiro</th><th>Saldo</th><th>Tipo</th></tr></thead><tbody><?php foreach ($companyResult['rows'] ?? [] as $row): ?><tr><td><span class="movement-cell-main">#<?= e($row['id']) ?></span><?php if ($row['pago_id']): ?><span class="movement-cell-secondary">Pago #<?= e($row['pago_id']) ?></span><?php endif; ?></td><td><?= e(display_date($row['fecha'] ?: $row['fecha_sistema'], true)) ?></td><td><span class="movement-cell-main"><?= e($row['referencia'] ?: 'Sin referencia') ?></span><span class="movement-cell-secondary movement-description-text"><?= e($row['descripcion'] ?: $row['descrip_det']) ?></span></td><td><?= e(report_value($row['deposito'], 'money')) ?></td><td><?= e(report_value($row['retiro'], 'money')) ?></td><td><?= e(report_value($row['saldo'], 'money')) ?></td><td><?= e($row['tipo_movimiento'] ?: '—') ?></td></tr><?php endforeach; ?><?php if (($companyResult['rows'] ?? []) === []): ?><tr><td colspan="7" class="empty">La captura no contiene movimientos desglosados.</td></tr><?php endif; ?></tbody></table></div><div class="pagination"><?php if (($companyResult['page'] ?? 1) > 1): ?><a class="button" href="?<?= e(http_build_query($capturePageQuery + ['page' => $companyResult['page'] - 1])) ?>">← Anterior</a><?php endif; ?><span>Página <?= e($companyResult['page'] ?? 1) ?></span><?php if ($companyResult['hasNext'] ?? false): ?><a class="button" href="?<?= e(http_build_query($capturePageQuery + ['page' => $companyResult['page'] + 1])) ?>">Siguiente →</a><?php endif; ?></div></section>
         <?php endif; ?>
     <?php elseif ($complementModule): ?>
@@ -2399,7 +2427,12 @@ $passkeys = $securityModule ? passkey_repository()->publicCredentialsForUser(cur
                         $hasMovementCreationActions = $canCreateMovementComplement || $canCreateMovementInvoice || $canAssignMovementDocument;
                         $hasStpContextMenu = $movementKey === 'stp' && $isMovementAdministrator;
                         $stpHasBanxicoCep = $hasStpContextMenu && stripos((string) ($row['cep'] ?? ''), 'banxico') !== false;
-                        $hasMovementContextMenu = $hasStpContextMenu || $canMarkMovementWithoutDocument
+                        $bankCaptureId = (int) ($row['bank_capture_id'] ?? 0);
+                        $bankCaptureCompanyId = (int) ($row['bank_capture_company_id'] ?? 0);
+                        $canViewBankCapture = $movementKey === 'asignados' && $clientPortal === null
+                            && $bankCaptureId > 0
+                            && App\CompanyPanelRepository::canAccessCompany($bankCaptureCompanyId, current_operator_id());
+                        $hasMovementContextMenu = $hasStpContextMenu || $canMarkMovementWithoutDocument || $canViewBankCapture
                             || (!$isWithdrawalMovement
                             && ($displayMovementInvoiceId > 0
                                 || $movementComplementId > 0
@@ -2512,6 +2545,13 @@ $passkeys = $securityModule ? passkey_repository()->publicCredentialsForUser(cur
                             <?php endforeach; ?>
                             <?php if ($movementAction || $hasMovementContextActions): ?>
                                 <td class="movement-action">
+                                    <?php if ($canViewBankCapture): ?>
+                                        <div class="record-action-source" hidden>
+                                            <a data-record-action data-action-label="Ver captura" data-action-icon="document"
+                                               href="?companies=capture&amp;id=<?= e($bankCaptureCompanyId) ?>&amp;capture_id=<?= e($bankCaptureId) ?>&amp;capture_format=rendered"
+                                               target="_blank" rel="noopener">Ver captura</a>
+                                        </div>
+                                    <?php endif; ?>
                                     <?php if ($movementAction === 'assign'): ?>
                                         <select name="assignments[<?= e($row['id']) ?>]" form="assignmentBatchForm" aria-label="Cartera para movimiento <?= e($row['id']) ?>" data-client-picker>
                                             <option value="">Seleccionar cartera…</option>

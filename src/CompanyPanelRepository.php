@@ -164,11 +164,12 @@ final class CompanyPanelRepository
         return $this->paged($query->fetchAll(), $page, $perPage);
     }
 
-    public function capture(int $companyId, int $captureId, int $operatorId): array
+    public function capture(int $companyId, int $captureId, int $operatorId, bool $fullContent = false): array
     {
         $this->assertAccess($companyId, $operatorId);
+        $content = $fullContent ? 'c.captura' : 'LEFT(c.captura, 50000)';
         $query = $this->pdo->prepare('SELECT c.id, c.razon AS company_id, c.nombre_corto AS cuenta_id,
-            LEFT(c.captura, 50000) AS captura, CHAR_LENGTH(c.captura) AS captura_longitud,
+            ' . $content . ' AS captura, CHAR_LENGTH(c.captura) AS captura_longitud,
             c.fecha, c.hora, b.banco, b.nombre_corto, b.moneda
             FROM captura c LEFT JOIN bancos b ON b.id = CAST(c.nombre_corto AS UNSIGNED)
             WHERE c.id = :capture AND c.razon = CAST(:company AS CHAR)');

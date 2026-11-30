@@ -5055,6 +5055,16 @@ body.has-invoice-email-modal {
     word-break: break-word;
 }
 
+.capture-preview {
+    display: block;
+    box-sizing: border-box;
+    width: 100%;
+    height: clamp(330px, 60vh, 720px);
+    border: 0;
+    border-radius: 0 0 12px 12px;
+    background: #fff;
+}
+
 .capture-analysis-breadcrumb {
     align-items: center;
     min-height: 54px;
