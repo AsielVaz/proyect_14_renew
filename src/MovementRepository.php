@@ -194,11 +194,17 @@ final class MovementRepository
         }
         foreach ($rows as &$row) {
             if (array_key_exists('__detalle', $row)) {
-                $row['detalles'] = Movements::uniqueDetailText(
-                    $row['__detalle'],
-                    $row['__descripcion'],
-                    $row['__descripcion_detallada'],
-                );
+                $row['detalles'] = $view === 'asignados'
+                    ? implode(' · ', Movements::uniqueDetailParts(
+                        $row['__detalle'],
+                        $row['__descripcion_detallada'],
+                        $row['__descripcion'],
+                    ))
+                    : Movements::uniqueDetailText(
+                        $row['__detalle'],
+                        $row['__descripcion'],
+                        $row['__descripcion_detallada'],
+                    );
                 unset($row['__detalle'], $row['__descripcion'], $row['__descripcion_detallada']);
             }
         }

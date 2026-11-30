@@ -118,6 +118,11 @@ final class Movements
 
     public static function uniqueDetailText(mixed ...$values): string
     {
+        return implode(' ', self::uniqueDetailParts(...$values));
+    }
+
+    public static function uniqueDetailParts(mixed ...$values): array
+    {
         $unique = [];
         $seen = [];
         foreach ($values as $value) {
@@ -132,7 +137,7 @@ final class Movements
             $seen[$normalized] = true;
             $unique[] = $text;
         }
-        return implode(' ', $unique);
+        return $unique;
     }
 
     public static function invoiceDocumentId(mixed $value): int
