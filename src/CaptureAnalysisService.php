@@ -932,6 +932,10 @@ final class CaptureAnalysisService
             $columns = [];
             foreach ($row as $columnIndex => $heading) {
                 $normalized = $this->normalize($heading);
+                if ($normalized === 'descripcion detallada' || str_starts_with($normalized, 'descripcion detallada ')) {
+                    $columns['detailed_description'] ??= $columnIndex;
+                    continue;
+                }
                 foreach ($aliases as $field => $options) {
                     if (isset($columns[$field])) continue;
                     foreach ($options as $option) {
@@ -970,6 +974,7 @@ final class CaptureAnalysisService
         ]), static fn (string $value): bool => $value !== '')));
         $detailParts = array_values(array_unique(array_filter(array_map('trim', [
             (string) ($row[$columns['detail'] ?? -1] ?? ''),
+            (string) ($row[$columns['detailed_description'] ?? -1] ?? ''),
             (string) ($row[$columns['origin_name'] ?? -1] ?? ''),
             (string) ($row[$columns['beneficiary_name'] ?? -1] ?? ''),
         ]), static fn (string $value): bool => $value !== '')));
