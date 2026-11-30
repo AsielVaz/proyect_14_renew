@@ -54,6 +54,22 @@ try {
         'El filtro de pendientes debe respetar el rango de fechas.');
     $assert($ids($repository->exportRows('', pendingStampOnly: true)) === [700002],
         'El filtro de pendientes debe conservarse al exportar, incluso fuera de los últimos diez días.');
+
+    $pdo->exec("INSERT INTO facturas VALUES
+        (700004, '2024-01-03 10:00:00', 'A', 'F-103', 100.00, NULL, '', '', '', '', 0, 1, 1, 1, 1, 1, NULL, NULL),
+        (700005, '2024-01-04 10:00:00', 'A', 'F-104', 100.00, 'UUID-AUTO', '', '', '', '', 0, 1, 1, 1, 1, 1, NULL, 'SELLO'),
+        (700006, '2024-01-03 10:00:00', 'A', 'F-105', 100.00, NULL, '', '', '', '', 0, 1, 1, 1, 1, 1, 0, NULL),
+        (700007, '2024-01-05 10:00:00', 'A', 'F-106', 101.00, NULL, '', '', '', '', 0, 1, 1, 1, 1, 1, NULL, NULL)");
+    $assert($ids($repository->page('', 1, automaticOnly: true)['rows']) === [700007, 700005, 700004],
+        'Automáticas debe aceptar solo usuario_crea NULL, incluso si otros registros usan cero.');
+    $assert($ids($repository->exportRows('', pendingStampOnly: true, automaticOnly: true)) === [700007, 700004],
+        'La exportación debe conservar ambos filtros.');
+    $assert($repository->countPendingStamp('', '', '') === 4, 'El conteo general debe incluir todos los pendientes.');
+    $assert($repository->countPendingStamp('', '', '', automaticOnly: true) === 2
+        && count($repository->page('', 1, 1, pendingStampOnly: true, automaticOnly: true)['rows']) === 1,
+        'El contador exacto debe ser independiente de la paginación.');
+    $assert($repository->countPendingStamp('F-103', '2024-01-03', '2024-01-03', automaticOnly: true) === 1,
+        'El contador debe conservar la búsqueda y el rango de fechas.');
 } finally {
     foreach (['facturas', 'facturar_rel_complementos', 'usuarios', 'metodos_pago', 'formas_pago', 'claves_cortas', 'empresas', 'clientes'] as $table) {
         $pdo->exec("DROP TEMPORARY TABLE IF EXISTS `{$table}`");

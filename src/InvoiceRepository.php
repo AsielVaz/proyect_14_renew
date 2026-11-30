@@ -21,18 +21,19 @@ final class InvoiceRepository
             INNER JOIN claves_cortas cc ON cc.id = f.id_clave_corta';
     }
 
-    public function page(
+    private function listConditions(
         string $search,
-        int $page,
-        int $perPage = 25,
-        string $dateFrom = '',
-        string $dateTo = '',
-        bool $pendingStampOnly = false
-    ): array
-    {
+        string $dateFrom,
+        string $dateTo,
+        bool $pendingStampOnly,
+        bool $automaticOnly
+    ): array {
         $where = 'WHERE f.razon <> 132';
         if ($pendingStampOnly) {
             $where .= ' AND f.sello_sat IS NULL';
+        }
+        if ($automaticOnly) {
+            $where .= ' AND f.usuario_crea IS NULL';
         }
         $params = [];
         if ($search !== '') {
@@ -55,6 +56,27 @@ final class InvoiceRepository
             $where .= ' AND f.fecha < :date_to';
             $params['date_to'] = (new \DateTimeImmutable($dateTo))->modify('+1 day')->format('Y-m-d') . ' 00:00:00';
         }
+        return [$where, $params];
+    }
+
+    public function countPendingStamp(string $search, string $dateFrom, string $dateTo, bool $automaticOnly = false): int
+    {
+        [$where, $params] = $this->listConditions($search, $dateFrom, $dateTo, true, $automaticOnly);
+        $query = $this->pdo->prepare('SELECT COUNT(*) FROM facturas f ' . self::catalogJoins() . ' ' . $where);
+        $query->execute($params);
+        return (int) $query->fetchColumn();
+    }
+
+    public function page(
+        string $search,
+        int $page,
+        int $perPage = 25,
+        string $dateFrom = '',
+        string $dateTo = '',
+        bool $pendingStampOnly = false,
+        bool $automaticOnly = false
+    ): array {
+        [$where, $params] = $this->listConditions($search, $dateFrom, $dateTo, $pendingStampOnly, $automaticOnly);
         $joins = ' FROM facturas f ' . self::catalogJoins() . '
             LEFT JOIN formas_pago fp ON fp.id = f.forma_pago
             LEFT JOIN metodos_pago mp ON mp.id = f.metodo_pago
@@ -87,15 +109,21 @@ final class InvoiceRepository
         ];
     }
 
-    public function exportRows(string $search, string $dateFrom = '', string $dateTo = '', bool $pendingStampOnly = false): array
+    public function exportRows(
+        string $search,
+        string $dateFrom = '',
+        string $dateTo = '',
+        bool $pendingStampOnly = false,
+        bool $automaticOnly = false
+    ): array
     {
-        if (!$pendingStampOnly && $search === '' && $dateFrom === '' && $dateTo === '') {
+        if (!$pendingStampOnly && !$automaticOnly && $search === '' && $dateFrom === '' && $dateTo === '') {
             $today = new \DateTimeImmutable('today');
             $dateFrom = $today->modify('-9 days')->format('Y-m-d');
             $dateTo = $today->format('Y-m-d');
         }
 
-        return $this->page($search, 1, 10000, $dateFrom, $dateTo, $pendingStampOnly)['rows'];
+        return $this->page($search, 1, 10000, $dateFrom, $dateTo, $pendingStampOnly, $automaticOnly)['rows'];
     }
 
     private static function numericSearchValue(string $value): ?float

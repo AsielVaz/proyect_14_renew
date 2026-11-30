@@ -227,6 +227,7 @@ $invoiceModule = in_array($invoiceView, ['list', 'create', 'complements'], true)
 $invoiceReconciliationDay = $invoiceView === 'create' && is_string($_GET['reconciliation_day'] ?? null)
     ? $_GET['reconciliation_day'] : null;
 $invoicePendingOnly = $invoiceView === 'list' && ($_GET['pending'] ?? '') === '1';
+$invoiceAutomaticOnly = $invoiceView === 'list' && ($_GET['automatic'] ?? '') === '1';
 $complementView = (string) ($_GET['complement'] ?? '');
 $complementModule = in_array($complementView, ['list', 'create', 'detail'], true);
 $companyView = (string) ($_GET['companies'] ?? '');
@@ -335,7 +336,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'GET' && ($_GET['export'] ?? '') === 'xlsx'
         $search = mb_substr(trim((string) ($_GET['q'] ?? '')), 0, 160);
         [$dateFrom, $dateTo] = filter_date_range($_GET['from'] ?? '', $_GET['to'] ?? '');
         if ($invoiceModule) {
-            $sourceRows = invoice_repository()->exportRows($search, $dateFrom, $dateTo, $invoicePendingOnly);
+            $sourceRows = invoice_repository()->exportRows($search, $dateFrom, $dateTo, $invoicePendingOnly, $invoiceAutomaticOnly);
             $headers = [
                 'id' => 'ID', 'fecha' => 'Fecha', 'serie' => 'Serie', 'folio' => 'Folio',
                 'uuid' => 'UUID', 'empresa' => 'Empresa emisora', 'cliente' => 'Cliente',
@@ -1886,25 +1887,38 @@ $passkeys = $securityModule ? passkey_repository()->publicCredentialsForUser(cur
             $invoicePage = max(1, (int) ($_GET['page'] ?? 1));
             $invoiceSearch = trim((string) ($_GET['q'] ?? ''));
             [$invoiceFrom, $invoiceTo] = filter_date_range($_GET['from'] ?? '', $_GET['to'] ?? '');
-            $invoiceResult = invoice_repository()->page($invoiceSearch, $invoicePage, 25, $invoiceFrom, $invoiceTo, $invoicePendingOnly);
+            $invoiceResult = invoice_repository()->page($invoiceSearch, $invoicePage, 25, $invoiceFrom, $invoiceTo, $invoicePendingOnly, $invoiceAutomaticOnly);
+            $invoicePendingCount = invoice_repository()->countPendingStamp($invoiceSearch, $invoiceFrom, $invoiceTo, $invoiceAutomaticOnly);
             $invoiceFilters = ['invoice' => 'list', 'q' => $invoiceSearch, 'from' => $invoiceFrom, 'to' => $invoiceTo,
-                'pending' => $invoicePendingOnly ? '1' : null];
+                'pending' => $invoicePendingOnly ? '1' : null, 'automatic' => $invoiceAutomaticOnly ? '1' : null];
             $invoiceToggleFilters = array_replace($invoiceFilters, ['pending' => $invoicePendingOnly ? null : '1']);
+            $invoiceToggleAutomatic = array_replace($invoiceFilters, ['automatic' => $invoiceAutomaticOnly ? null : '1']);
+            $invoiceClearSearch = array_replace($invoiceFilters, ['q' => null, 'from' => null, 'to' => null]);
             ?>
             <section class="report-intro"><p>Facturas guardadas en la tabla original, con emisor, receptor, relación de pago y estado fiscal.</p></section>
             <section class="panel">
                 <div class="panel-heading list-tools">
-                    <div><p class="eyebrow">Facturación</p><h2><?= $invoicePendingOnly ? 'Facturas pendientes de timbrado' : 'Facturas' ?></h2><p class="panel-copy"><?= number_format(count($invoiceResult['rows'])) ?> resultados en esta página</p></div>
+                    <div>
+                        <p class="eyebrow">Facturación</p>
+                        <h2><?= $invoicePendingOnly ? 'Facturas pendientes de timbrado' : 'Facturas' ?></h2>
+                        <p class="panel-copy">
+                            <?= $invoicePendingOnly
+                                ? number_format($invoicePendingCount) . ' pendientes de timbrado'
+                                : number_format(count($invoiceResult['rows'])) . ' resultados en esta página' ?>
+                        </p>
+                    </div>
                     <form method="get" class="report-filters document-filters">
                         <input type="hidden" name="invoice" value="list">
                         <?php if ($invoicePendingOnly): ?><input type="hidden" name="pending" value="1"><?php endif; ?>
+                        <?php if ($invoiceAutomaticOnly): ?><input type="hidden" name="automatic" value="1"><?php endif; ?>
                         <input type="search" name="q" value="<?= e($invoiceSearch) ?>" placeholder="Folio, UUID, cliente o monto…" aria-label="Buscar facturas">
                         <label><span>Desde</span><input type="date" name="from" value="<?= e($invoiceFrom) ?>"></label>
                         <label><span>Hasta</span><input type="date" name="to" value="<?= e($invoiceTo) ?>"></label>
                         <button class="button" type="submit">Filtrar</button>
-                        <a class="button" href="?<?= e(http_build_query($invoiceToggleFilters)) ?>"><?= $invoicePendingOnly ? 'Ver todas las facturas' : 'Ver facturas pendientes' ?></a>
+                        <a class="button" href="?<?= e(http_build_query($invoiceToggleFilters)) ?>"><?= $invoicePendingOnly ? 'Quitar filtro de pendientes' : 'Ver facturas pendientes (' . number_format($invoicePendingCount) . ')' ?></a>
+                        <a class="button<?= $invoiceAutomaticOnly ? ' primary' : '' ?>" href="?<?= e(http_build_query($invoiceToggleAutomatic)) ?>"><?= $invoiceAutomaticOnly ? 'Quitar filtro de automáticas' : 'Solo automáticas' ?></a>
                         <a class="button" href="?<?= e(http_build_query($invoiceFilters + ['export' => 'xlsx'])) ?>">Exportar a Excel</a>
-                        <?php if ($invoiceSearch !== '' || $invoiceFrom !== '' || $invoiceTo !== ''): ?><a class="button subtle" href="?<?= $invoicePendingOnly ? 'invoice=list&amp;pending=1' : 'invoice=list' ?>">Limpiar</a><?php endif; ?>
+                        <?php if ($invoiceSearch !== '' || $invoiceFrom !== '' || $invoiceTo !== ''): ?><a class="button subtle" href="?<?= e(http_build_query($invoiceClearSearch)) ?>">Limpiar</a><?php endif; ?>
                     </form>
                 </div>
                 <div class="table-wrap"><table class="movement-table invoice-table document-table"><thead><tr><th>ID / folio</th><th>Emisor</th><th>Receptor</th><th>Pago</th><th>Total</th><th>Fecha</th><th>Timbrar</th><th>Estado fiscal / acciones</th></tr></thead><tbody><?php foreach ($invoiceResult['rows'] as $row): ?><?php $invoiceStamped = trim((string) ($row['uuid'] ?? '')) !== ''; ?><tr data-record-row data-record-kind="invoice" data-record-id="<?= e($row['id']) ?>">

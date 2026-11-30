@@ -86,7 +86,7 @@ final class AutomaticInvoiceService
             VALUES
             (:client, 1, 1, 3, "Pagado", :company,
              :subtotal, :total, :token, "I", 3,
-             :short_key, :capture, :payment, :folio, :operator, :series,
+             :short_key, :capture, :payment, :folio, NULL, :series,
              :xml_total, :xml_subtotal, 0, "Pendiente")');
         $invoiceInsert->execute([
             'client' => $clientId,
@@ -98,7 +98,6 @@ final class AutomaticInvoiceService
             'capture' => $captureId,
             'payment' => $paymentId,
             'folio' => $folio,
-            'operator' => $operatorId,
             'series' => $series,
             'xml_total' => $amount,
             'xml_subtotal' => $subtotal,
