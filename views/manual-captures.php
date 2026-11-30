@@ -21,6 +21,26 @@ $captureBaseQuery = ['movement' => 'capturas-manuales', 'view' => $captureSectio
 </section>
 
 <?php if ($manualCaptureIsForm): ?>
+    <?php if ($manualCaptureSuccess !== null): ?>
+        <dialog open class="glass-modal manual-capture-success" id="manualCaptureSuccess" aria-labelledby="manualCaptureSuccessTitle" aria-describedby="manualCaptureSuccessMessage">
+            <div class="glass-modal-icon" aria-hidden="true">✓</div>
+            <div class="glass-modal-copy">
+                <h2 id="manualCaptureSuccessTitle">Captura registrada</h2>
+                <p id="manualCaptureSuccessMessage"><?= e($manualCaptureSuccess) ?></p>
+            </div>
+            <div class="glass-modal-actions">
+                <a class="button" href="?movement=capturas-manuales&amp;view=manual">Ir a capturas</a>
+                <a class="button primary" href="?movement=capturas-manuales&amp;view=manual&amp;action=form" autofocus>Seguir capturando</a>
+            </div>
+        </dialog>
+        <script nonce="<?= e(csp_nonce()) ?>">
+            const manualCaptureSuccess = document.getElementById('manualCaptureSuccess');
+            if (typeof manualCaptureSuccess.showModal === 'function') {
+                manualCaptureSuccess.close();
+                manualCaptureSuccess.showModal();
+            }
+        </script>
+    <?php endif; ?>
     <section class="panel manual-capture-panel">
         <div class="panel-heading">
             <div><p class="eyebrow">Movimiento bancario individual</p><h2>Nueva captura manual</h2><p class="panel-copy">Registra exactamente lo que aparece en el banco. Si el detalle contiene una clave corta, el movimiento se asignará y calculará automáticamente.</p></div>
@@ -29,7 +49,7 @@ $captureBaseQuery = ['movement' => 'capturas-manuales', 'view' => $captureSectio
         <?php if ($manualCaptureCatalog === []): ?>
             <div class="empty">No hay empresas con cuentas bancarias activas disponibles para capturar.</div>
         <?php else: ?>
-            <form method="post" class="manual-capture-form" data-manual-capture-form data-confirm="¿Registrar esta captura manual? Verifica el tipo, monto, fecha y saldo bancario." data-confirm-title="Confirmar captura manual">
+            <form method="post" action="?movement=capturas-manuales&amp;view=manual&amp;action=form" class="manual-capture-form" data-manual-capture-form data-confirm="¿Registrar esta captura manual? Verifica el tipo, monto, fecha y saldo bancario." data-confirm-title="Confirmar captura manual">
                 <input type="hidden" name="csrf_token" value="<?= e(csrf_token()) ?>"><input type="hidden" name="action" value="manual_capture_create"><input type="hidden" name="return_view" value="manual">
                 <fieldset class="manual-capture-section">
                     <legend><span>1</span><strong>Origen bancario</strong></legend>

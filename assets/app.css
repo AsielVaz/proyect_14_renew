@@ -4445,6 +4445,34 @@ tbody tr:hover {
     transform: translateY(0) scale(1);
 }
 
+.manual-capture-success {
+    position: static;
+    width: min(470px, calc(100% - 32px));
+    max-height: calc(100vh - 32px);
+    margin: 0 auto 16px;
+    box-sizing: border-box;
+    color: var(--color-text);
+    transform: none;
+}
+
+.manual-capture-success:not([open]) {
+    display: none;
+}
+
+.manual-capture-success:modal {
+    position: fixed;
+    inset: 0;
+    margin: auto;
+}
+
+.manual-capture-success::backdrop {
+    background: var(--glass-overlay);
+}
+
+.manual-capture-success .glass-modal-actions {
+    flex-wrap: wrap;
+}
+
 .glass-modal.has-commission-preview {
     width: min(880px, 100%);
     max-height: min(820px, calc(100vh - 40px));

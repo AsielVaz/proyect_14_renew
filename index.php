@@ -927,8 +927,10 @@ try {
                 if ((int) ($result['automaticInvoiceId'] ?? 0) > 0) {
                     $message .= ' Se generó la factura automática #' . $result['automaticInvoiceId'] . '.';
                 }
-                flash('success', $message);
-                redirect('?movement=capturas-manuales&view=manual');
+                $captureId = (int) $result['captureId'];
+                $_SESSION['manual_capture_results'][$captureId] = $message;
+                $_SESSION['manual_capture_results'] = array_slice($_SESSION['manual_capture_results'], -20, null, true);
+                redirect('?movement=capturas-manuales&view=manual&action=form&registered=' . $captureId);
             } elseif ($postAction === 'manual_capture_delete' && $movementKey === 'capturas-manuales') {
                 $captureId = (int) ($_POST['capture_id'] ?? 0);
                 capture_analysis_service()->deleteManual($captureId, $operatorId);
@@ -2063,25 +2065,35 @@ $passkeys = $securityModule ? passkey_repository()->publicCredentialsForUser(cur
             <?php require __DIR__ . '/views/manual-email.php'; ?>
         <?php elseif ($movementKey === 'capturas-manuales'): ?>
             <?php
+            $manualCaptureSuccess = null;
+            if ($captureSection === 'manual' && $action === 'form') {
+                $registeredCaptureId = filter_var($_GET['registered'] ?? null, FILTER_VALIDATE_INT);
+                if ($registeredCaptureId > 0) {
+                    $manualCaptureSuccess = $_SESSION['manual_capture_results'][$registeredCaptureId] ?? null;
+                    unset($_SESSION['manual_capture_results'][$registeredCaptureId]);
+                }
+            }
             $manualCaptureCatalog = capture_analysis_service()->manualCatalog(current_operator_id());
             $manualCapturePerPage = in_array((int) ($_GET['per_page'] ?? 25), [25, 50, 100], true)
                 ? (int) $_GET['per_page']
                 : 25;
             $captureSearch = mb_substr(trim((string) ($_GET['q'] ?? '')), 0, 120);
-            $manualCaptureResult = $captureSection === 'manual'
-                ? capture_analysis_service()->manualPage(
+            $manualCaptureResult = match (true) {
+                $action === 'form' => [],
+                $captureSection === 'manual' => capture_analysis_service()->manualPage(
                     max(1, (int) ($_GET['page'] ?? 1)),
                     current_operator_id(),
                     $manualCapturePerPage,
                     $captureSearch
-                )
-                : capture_analysis_service()->capturePage(
+                ),
+                default => capture_analysis_service()->capturePage(
                     $captureSection,
                     max(1, (int) ($_GET['page'] ?? 1)),
                     current_operator_id(),
                     $manualCapturePerPage,
                     $captureSearch
-                );
+                ),
+            };
             $deletedCaptureDetail = $captureSection === 'deleted' && $action === 'detail'
                 ? capture_analysis_service()->deletedCapture((int) ($_GET['capture_id'] ?? 0), current_operator_id())
                 : null;

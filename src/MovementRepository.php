@@ -194,7 +194,7 @@ final class MovementRepository
         }
         foreach ($rows as &$row) {
             if (array_key_exists('__detalle', $row)) {
-                $row['detalles'] = $view === 'asignados'
+                $row['detalles'] = in_array($view, ['asignados', 'sin-asignar'], true)
                     ? implode(' · ', Movements::uniqueDetailParts(
                         $row['__detalle'],
                         $row['__descripcion_detallada'],
