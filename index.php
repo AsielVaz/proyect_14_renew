@@ -2429,7 +2429,8 @@ $passkeys = $securityModule ? passkey_repository()->publicCredentialsForUser(cur
                         $stpHasBanxicoCep = $hasStpContextMenu && stripos((string) ($row['cep'] ?? ''), 'banxico') !== false;
                         $bankCaptureId = (int) ($row['bank_capture_id'] ?? 0);
                         $bankCaptureCompanyId = (int) ($row['bank_capture_company_id'] ?? 0);
-                        $canViewBankCapture = $movementKey === 'asignados' && $clientPortal === null
+                        $canViewBankCapture = in_array($movementKey, ['asignados', 'sin-asignar'], true)
+                            && $clientPortal === null
                             && $bankCaptureId > 0
                             && App\CompanyPanelRepository::canAccessCompany($bankCaptureCompanyId, current_operator_id());
                         $hasMovementContextMenu = $hasStpContextMenu || $canMarkMovementWithoutDocument || $canViewBankCapture
@@ -2553,9 +2554,14 @@ $passkeys = $securityModule ? passkey_repository()->publicCredentialsForUser(cur
                                         </div>
                                     <?php endif; ?>
                                     <?php if ($movementAction === 'assign'): ?>
-                                        <select name="assignments[<?= e($row['id']) ?>]" form="assignmentBatchForm" aria-label="Cartera para movimiento <?= e($row['id']) ?>" data-client-picker>
-                                            <option value="">Seleccionar cartera…</option>
-                                        </select>
+                                        <div class="movement-record-actions movement-assignment-actions">
+                                            <select name="assignments[<?= e($row['id']) ?>]" form="assignmentBatchForm" aria-label="Cartera para movimiento <?= e($row['id']) ?>" data-client-picker>
+                                                <option value="">Seleccionar cartera…</option>
+                                            </select>
+                                            <?php if ($canViewBankCapture): ?>
+                                                <button type="button" class="record-menu-trigger" data-record-menu-trigger aria-label="Abrir acciones del movimiento #<?= e($row['id']) ?>">•••</button>
+                                            <?php endif; ?>
+                                        </div>
                                     <?php elseif ($movementAction === 'reassign'): ?>
                                         <form method="post" class="inline-operation" data-confirm="¿Confirmar esta reasignación y su cálculo de comisiones?" data-confirm-title="Confirmar reasignación">
                                             <input type="hidden" name="csrf_token" value="<?= e(csrf_token()) ?>">

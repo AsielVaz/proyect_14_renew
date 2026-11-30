@@ -2714,6 +2714,15 @@ tbody tr:hover {
     flex: none;
 }
 
+.movement-assignment-actions > :first-child {
+    flex: 1;
+    min-width: 0;
+}
+
+.movement-assignment-actions > .record-menu-trigger {
+    flex: none;
+}
+
 .complement-payment-context {
     display: flex;
     align-items: center;
