@@ -21,7 +21,7 @@ final class CaptureAnalysisService
     ) {
     }
 
-    public function analyze(int $companyId, int $accountId, string $html, int $operatorId): array
+    public function analyze(int $companyId, int $accountId, string $html, int $operatorId, bool $lockInvoiceKeys = false): array
     {
         $account = $this->companies->accountForAnalysis($companyId, $accountId, $operatorId);
         $html = trim($html);
@@ -129,6 +129,8 @@ final class CaptureAnalysisService
         $bankBalance = self::projectBankBalance((float) ($account['saldo'] ?? 0.0), $movements);
         $currency = strtoupper(trim((string) ($account['moneda'] ?? 'MXN')));
         $bankBalance['currency'] = preg_match('/^[A-Z]{3}$/', $currency) ? $currency : 'MXN';
+        $invoicePreview = $this->automaticInvoices->previewCapture($companyId, $movements, $lockInvoiceKeys);
+        $invoicePreview['signature'] = hash('sha256', "{$companyId}:{$accountId}:{$invoicePreview['signature']}:{$html}");
 
         return [
             'account' => $account,
@@ -136,6 +138,7 @@ final class CaptureAnalysisService
             'bank_balance' => $bankBalance,
             'movements' => $movements,
             'commission_preview' => $this->movements->previewCaptureAssignments($commissionMovements),
+            'invoice_preview' => $invoicePreview,
         ];
     }
 
@@ -157,7 +160,7 @@ final class CaptureAnalysisService
         ];
     }
 
-    public function load(int $companyId, int $accountId, string $html, int $operatorId): array
+    public function load(int $companyId, int $accountId, string $html, int $operatorId, string $invoicePreviewSignature): array
     {
         $this->companies->accountForAnalysis($companyId, $accountId, $operatorId);
         $this->pdo->beginTransaction();
@@ -168,7 +171,14 @@ final class CaptureAnalysisService
                 throw new RuntimeException('La cuenta bancaria ya no está disponible.');
             }
 
-            $analysis = $this->analyze($companyId, $accountId, $html, $operatorId);
+            $analysis = $this->analyze($companyId, $accountId, $html, $operatorId, lockInvoiceKeys: true);
+            $invoicePreview = $analysis['invoice_preview'];
+            if (!hash_equals($invoicePreview['signature'], $invoicePreviewSignature)) {
+                throw new RuntimeException('Cambió la previsión de facturas. Vuelve a analizar la captura y confirma el resumen actualizado.');
+            }
+            if ($invoicePreview['blocking_reason'] !== '') {
+                throw new RuntimeException($invoicePreview['blocking_reason']);
+            }
             $newMovements = $analysis['movements'];
 
             $now = new \DateTimeImmutable();
@@ -297,6 +307,9 @@ final class CaptureAnalysisService
                 ]);
             }
 
+            if (count($automaticInvoiceIds) !== $invoicePreview['total']) {
+                throw new RuntimeException('Cambió el número de facturas automáticas. Vuelve a analizar la captura.');
+            }
             $this->pdo->commit();
             return [
                 'captureId' => $captureId,

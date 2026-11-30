@@ -584,7 +584,8 @@ if ($companyView === 'analyze' && in_array((string) ($_GET['data'] ?? ''), ['par
         } elseif (($_GET['data'] ?? '') === 'load') {
             $result = capture_analysis_service()->load(
                 (int) ($id ?? 0), (int) ($_POST['account_id'] ?? 0),
-                (string) ($_POST['capture'] ?? ''), current_operator_id()
+                (string) ($_POST['capture'] ?? ''), current_operator_id(),
+                is_string($_POST['invoice_preview_signature'] ?? null) ? $_POST['invoice_preview_signature'] : ''
             );
             echo json_encode(['ok' => true, 'result' => $result], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR);
         } else {
@@ -4679,6 +4680,7 @@ $passkeys = $securityModule ? passkey_repository()->publicCredentialsForUser(cur
     const modal = backdrop.querySelector('.glass-modal');
     let pendingForm = null;
     let pendingDocumentSubmitter = null;
+    let pendingCaptureLoad = null;
 
     const money = new Intl.NumberFormat('es-MX', {
         style: 'currency', currency: 'MXN', minimumFractionDigits: 2, maximumFractionDigits: 6
@@ -5210,9 +5212,49 @@ $passkeys = $securityModule ? passkey_repository()->publicCredentialsForUser(cur
         }
     });
 
-    loadCaptureButton?.addEventListener('click', async () => {
+    loadCaptureButton?.addEventListener('click', () => {
         const capture = captureEditor.innerHTML.trim();
-        if (!currentCaptureAnalysis || capture !== analyzedCapture) {
+        const analysis = currentCaptureAnalysis;
+        if (!analysis || capture !== analyzedCapture || !analysis.invoice_preview?.signature) {
+            resetCaptureResult('Analiza nuevamente antes de cargar.');
+            showToast('Analiza nuevamente la captura antes de cargarla.');
+            return;
+        }
+        const preview = analysis.invoice_preview;
+        const total = Number(preview.total) || 0;
+        pendingForm = null;
+        clearDetails();
+        title.textContent = 'Confirmar captura de saldos';
+        const invoiceNotice = total === 1
+            ? 'Al guardar se generará 1 factura automática pendiente de timbrado.'
+            : `Al guardar se generarán ${total} facturas automáticas pendientes de timbrado.`;
+        message.textContent = preview.blocking_reason || (total > 0
+            ? invoiceNotice : 'Esta captura no generará facturas automáticas.');
+        if (total > 0) {
+            const table = document.createElement('table');
+            table.className = 'capture-commission-table';
+            const header = table.createTHead().insertRow();
+            appendCalculatorCell(header, 'Cliente / cartera', 'th');
+            appendCalculatorCell(header, 'Facturas', 'th');
+            const body = table.createTBody();
+            (preview.clients || []).forEach((client) => {
+                const row = body.insertRow();
+                appendCalculatorCell(row, client.name || `Cartera #${client.id}`);
+                appendCalculatorCell(row, String(client.count));
+            });
+            details.appendChild(table);
+            details.hidden = false;
+            modal.classList.add('has-commission-preview');
+        }
+        accept.textContent = 'Guardar captura';
+        accept.disabled = Boolean(preview.blocking_reason);
+        pendingCaptureLoad = () => saveAnalyzedCapture(analysis);
+        openModal();
+    });
+
+    const saveAnalyzedCapture = async (analysis) => {
+        const capture = captureEditor.innerHTML.trim();
+        if (currentCaptureAnalysis !== analysis || capture !== analyzedCapture) {
             resetCaptureResult('El contenido cambió. Analiza nuevamente antes de cargar.');
             showToast('Analiza nuevamente la captura antes de cargarla.');
             return;
@@ -5228,6 +5270,7 @@ $passkeys = $securityModule ? passkey_repository()->publicCredentialsForUser(cur
             payload.set('csrf_token', captureAnalyzer.querySelector('[name="csrf_token"]').value);
             payload.set('capture', capture);
             payload.set('account_id', captureAnalyzer.dataset.accountId);
+            payload.set('invoice_preview_signature', analysis.invoice_preview.signature);
             const response = await fetch(captureAnalyzer.dataset.loaderUrl, {
                 method: 'POST', body: payload, headers: {'Accept': 'application/json'}
             });
@@ -5249,7 +5292,7 @@ $passkeys = $securityModule ? passkey_repository()->publicCredentialsForUser(cur
             loadCaptureButton.disabled = false;
             showToast(captureLoadStatus.textContent);
         }
-    });
+    };
 
     captureEditor?.addEventListener('input', () => {
         if (!currentCaptureAnalysis) return;
@@ -5265,11 +5308,13 @@ $passkeys = $securityModule ? passkey_repository()->publicCredentialsForUser(cur
     const openModal = () => {
         backdrop.hidden = false;
         window.requestAnimationFrame(() => backdrop.classList.add('is-visible'));
-        accept.focus();
+        (accept.disabled ? cancel : accept).focus();
     };
 
     const closeModal = () => {
         pendingDocumentSubmitter = null;
+        pendingCaptureLoad = null;
+        accept.disabled = false;
         backdrop.classList.remove('is-visible');
         window.setTimeout(() => { backdrop.hidden = true; }, 220);
     };
@@ -5486,6 +5531,12 @@ $passkeys = $securityModule ? passkey_repository()->publicCredentialsForUser(cur
     });
 
     accept.addEventListener('click', () => {
+        if (pendingCaptureLoad) {
+            const save = pendingCaptureLoad;
+            closeModal();
+            void save();
+            return;
+        }
         if (!pendingForm) return;
         const form = pendingForm;
         const submitter = pendingDocumentSubmitter?.form === form ? pendingDocumentSubmitter : null;

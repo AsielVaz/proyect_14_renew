@@ -13,6 +13,52 @@ final class AutomaticInvoiceService
     {
     }
 
+    public function previewCapture(int $companyId, array $movements, bool $lockKeys = false): array
+    {
+        $deposits = array_filter($movements, static fn (array $movement): bool =>
+            $movement['type'] === 'Deposito' && (float) $movement['amount'] > 0
+            && (int) ($movement['short_key']['key_id'] ?? 0) > 0
+            && (int) ($movement['short_key']['client_id'] ?? 0) > 0);
+        $keyIds = array_values(array_unique(array_map(
+            static fn (array $movement): int => (int) $movement['short_key']['key_id'],
+            $deposits
+        )));
+        $keys = [];
+        if ($keyIds !== []) {
+            sort($keyIds, SORT_NUMERIC);
+            $placeholders = implode(',', array_fill(0, count($keyIds), '?'));
+            $query = $this->pdo->prepare("SELECT id, id_cliente, facturacion_automatica FROM claves_cortas
+                WHERE id IN ({$placeholders}) ORDER BY id" . ($lockKeys ? ' FOR UPDATE' : ''));
+            $query->execute($keyIds);
+            $keys = array_column($query->fetchAll(PDO::FETCH_ASSOC), null, 'id');
+        }
+
+        $clients = [];
+        $plan = [];
+        foreach ($deposits as $index => $deposit) {
+            $match = $deposit['short_key'];
+            $keyId = (int) $match['key_id'];
+            $key = $keys[$keyId] ?? null;
+            if (!$key || !$this->enabled($key['facturacion_automatica'])) continue;
+            $clientId = (int) $key['id_cliente'];
+            if ($clientId !== (int) $match['client_id']) {
+                throw new RuntimeException('Cambió la cartera asociada a una clave corta. Vuelve a analizar la captura.');
+            }
+            $clients[$clientId] ??= ['id' => $clientId, 'name' => $match['client'], 'count' => 0];
+            $clients[$clientId]['count']++;
+            $plan[] = [$index, $keyId, $clientId];
+        }
+
+        return [
+            'total' => count($plan),
+            'clients' => array_values($clients),
+            'signature' => hash('sha256', json_encode($plan, JSON_THROW_ON_ERROR)),
+            'blocking_reason' => $plan !== [] && $this->conceptsForCompany($companyId) === []
+                ? 'La empresa no tiene conceptos habilitados para facturación automática.'
+                : '',
+        ];
+    }
+
     public function createForCapturedMovement(
         int $paymentId,
         int $captureId,
@@ -60,14 +106,7 @@ final class AutomaticInvoiceService
             throw new RuntimeException('El movimiento ya está relacionado con un complemento y no puede facturarse automáticamente.');
         }
 
-        $conceptQuery = $this->pdo->prepare("SELECT id, concepto, precio_min, precio_max,
-                unidades_max, aplica_iva, impuesto
-            FROM conceptos
-            WHERE CAST(razon AS UNSIGNED) = :company
-              AND LOWER(TRIM(CAST(facturable_auto AS CHAR))) IN ('si', 'sí', '1', 'true', 'yes')
-              AND precio_min > 0 AND precio_max > 0 AND unidades_max > 0");
-        $conceptQuery->execute(['company' => $companyId]);
-        $concepts = $conceptQuery->fetchAll();
+        $concepts = $this->conceptsForCompany($companyId);
         if ($concepts === []) {
             throw new RuntimeException('La empresa no tiene conceptos habilitados para facturación automática.');
         }
@@ -130,6 +169,17 @@ final class AutomaticInvoiceService
             ->execute(['invoice' => $invoiceId, 'payment' => $paymentId]);
 
         return $invoiceId;
+    }
+
+    private function conceptsForCompany(int $companyId): array
+    {
+        $query = $this->pdo->prepare("SELECT id, concepto, precio_min, precio_max, unidades_max, aplica_iva, impuesto
+            FROM conceptos
+            WHERE CAST(razon AS UNSIGNED) = :company
+              AND LOWER(TRIM(CAST(facturable_auto AS CHAR))) IN ('si', 'sí', '1', 'true', 'yes')
+              AND precio_min > 0 AND precio_max > 0 AND unidades_max > 0");
+        $query->execute(['company' => $companyId]);
+        return $query->fetchAll();
     }
 
     private function buildDetails(float $amount, array $concepts): array
