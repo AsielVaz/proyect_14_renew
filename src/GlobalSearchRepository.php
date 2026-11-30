@@ -11,7 +11,7 @@ final class GlobalSearchRepository
     private const RESTRICTED_COMPANY = 132;
     private const RESTRICTED_OPERATORS = [1, 31, 82];
 
-    public function __construct(private readonly PDO $pdo)
+    public function __construct(private readonly PDO $pdo, private readonly ?ClientPortalAccess $portal = null)
     {
     }
 
@@ -27,13 +27,14 @@ final class GlobalSearchRepository
             'payments' => $this->payments($term, $operatorId, $limit),
             'invoices' => $this->invoices($term, $operatorId, $limit),
             'complements' => $this->complements($term, $operatorId, $limit),
-            'captures' => $this->captures($term, $operatorId, $limit),
+            'captures' => $this->portal === null ? $this->captures($term, $operatorId, $limit) : [],
         ];
     }
 
     private function payments(string $term, int $operatorId, int $limit): array
     {
         $access = $this->hasRestrictedAccess($operatorId) ? '' : ' AND COALESCE(e.id, 0) <> ' . self::RESTRICTED_COMPANY;
+        $access .= $this->portal?->scope('p.nombre') ?? '';
         $numeric = self::numericValue($term);
         if ($numeric !== null && self::isDecimalAmount($term)) {
             $condition = 'p.monto = :numeric_amount';
@@ -64,7 +65,8 @@ final class GlobalSearchRepository
             ORDER BY (CAST(p.id AS CHAR) = :exact) DESC, p.id DESC LIMIT {$limit}");
         $query->execute($params);
 
-        return array_map(static function (array $row): array {
+        $movementPage = $this->portal === null ? 'totales' : 'cartera';
+        return array_map(static function (array $row) use ($movementPage): array {
             $description = self::firstText($row['descripcion'], $row['descripcion_detallada'], $row['detalle'], $row['factura']);
             $rawMovementType = trim((string) ($row['tipo_movimiento'] ?? ''));
             $normalizedMovementType = mb_strtolower($rawMovementType, 'UTF-8');
@@ -79,7 +81,7 @@ final class GlobalSearchRepository
                 'meta' => 'Tipo: ' . $movementType . ' · ' . trim((string) $row['cliente']) . ' · ' . trim((string) $row['empresa']),
                 'value' => self::money($isCommissionBonus ? $row['saldo_acreditable'] : $row['monto']),
                 'date' => (string) ($row['fecha'] ?? ''),
-                'url' => '?movement=totales&q=' . rawurlencode((string) $row['id']),
+                'url' => '?movement=' . $movementPage . '&q=' . rawurlencode((string) $row['id']),
             ];
         }, $query->fetchAll());
     }
@@ -87,6 +89,7 @@ final class GlobalSearchRepository
     private function invoices(string $term, int $operatorId, int $limit): array
     {
         $access = $this->hasRestrictedAccess($operatorId) ? '' : ' AND f.razon <> ' . self::RESTRICTED_COMPANY;
+        $access .= $this->portal?->scope('f.nombre') ?? '';
         $numeric = self::numericValue($term);
         if ($numeric !== null && self::isDecimalAmount($term)) {
             $condition = 'f.total_iva = :numeric_amount';
@@ -150,11 +153,12 @@ final class GlobalSearchRepository
         }
 
         $placeholders = implode(',', array_fill(0, count($invoiceIds), '?'));
+        $scope = $this->portal?->scope('fc.nombre') ?? '';
         $query = $this->pdo->prepare("SELECT rel.id_factura, rel.id_complemento, rel.monto,
                 rel.num_pago, rel.fecha_pago, fc.serie, fc.folio, fc.uuid, fc.status, fc.status_error
             FROM facturar_rel_complementos rel
             INNER JOIN facturas_complementos fc ON fc.id = rel.id_complemento
-            WHERE rel.id_factura IN ({$placeholders})
+            WHERE rel.id_factura IN ({$placeholders}){$scope}
             ORDER BY rel.id_factura, rel.num_pago ASC, rel.id ASC");
         $query->execute($invoiceIds);
 
@@ -237,6 +241,7 @@ final class GlobalSearchRepository
     private function complements(string $term, int $operatorId, int $limit): array
     {
         $access = $this->hasRestrictedAccess($operatorId) ? '' : ' AND fc.razon <> ' . self::RESTRICTED_COMPANY;
+        $access .= $this->portal?->scope('fc.nombre') ?? '';
         $numeric = self::numericValue($term);
         if ($numeric !== null && self::isDecimalAmount($term)) {
             $condition = 'fc.total_factura = :numeric_amount';

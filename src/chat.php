@@ -8,6 +8,7 @@ use App\ChatQueries;
 use App\ChatRepository;
 use App\ChatReviewWebhook;
 use App\ChatService;
+use App\ClientPortalAccess;
 use App\DeepSeekChatClient;
 
 function handle_chat_endpoint(string $route): never
@@ -17,6 +18,9 @@ function handle_chat_endpoint(string $route): never
     try {
         if (current_user() === []) {
             throw new ChatException('Tu sesión terminó. Vuelve a iniciar sesión.', 401);
+        }
+        if (ClientPortalAccess::isClientRole((string) (current_user()['type'] ?? ''))) {
+            throw new ChatException('Tu usuario no tiene acceso al asistente.', 403);
         }
         $user = current_operator_id();
         $method = $_SERVER['REQUEST_METHOD'] ?? '';

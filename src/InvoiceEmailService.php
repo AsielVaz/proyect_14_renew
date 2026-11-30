@@ -14,10 +14,12 @@ final class InvoiceEmailService
     private const FROM_NAME = 'Sistema 14 - Facturación';
     private const API_URL = 'https://mandrillapp.com/api/1.4/messages/send';
     private const SYSTEM14_XML_URL = 'https://ultra.sistema14.com/api/gateWayFactura.php?factura=';
+    private const SYSTEM14_PRE_XML_URL = 'https://ultra.sistema14.com/api/xml/sinfirma/XML-factura-';
 
     public function __construct(
         private readonly PDO $pdo,
         private readonly PdfDocumentService $documents,
+        private readonly ?ClientPortalAccess $portal = null,
     ) {
     }
 
@@ -134,9 +136,11 @@ final class InvoiceEmailService
 
     private function invoice(int $id): array
     {
+        $client = $this->portal === null ? 'COALESCE(cc.id_cliente, CAST(f.nombre AS UNSIGNED))' : 'CAST(f.nombre AS UNSIGNED)';
+        $scope = $this->portal?->scope('f.nombre') ?? '';
         $query = $this->pdo->prepare('SELECT f.id, f.serie, f.folio, f.uuid, f.total_iva,
             f.xml_firmado, f.razon AS company_id,
-            COALESCE(cc.id_cliente, CAST(f.nombre AS UNSIGNED)) AS client_id,
+            ' . $client . ' AS client_id,
             e.razon AS empresa, e.rfc AS empresa_rfc,
             c.nombre AS cliente,
             NULLIF(TRIM(c.correo2), "") AS client_email,
@@ -145,8 +149,8 @@ final class InvoiceEmailService
             FROM facturas f
             LEFT JOIN empresas e ON e.id = f.razon
             LEFT JOIN claves_cortas cc ON cc.id = CAST(f.id_clave_corta AS UNSIGNED)
-            LEFT JOIN clientes c ON c.id = COALESCE(cc.id_cliente, CAST(f.nombre AS UNSIGNED))
-            WHERE f.id = :id LIMIT 1');
+            LEFT JOIN clientes c ON c.id = ' . $client . '
+            WHERE f.id = :id' . $scope . ' LIMIT 1');
         $query->execute(['id' => $id]);
         $invoice = $query->fetch();
         if (!$invoice) throw new RuntimeException('La factura solicitada no existe.');
@@ -181,13 +185,28 @@ final class InvoiceEmailService
         return $invoice;
     }
 
-    private function system14Xml(array $invoice): ?string
+    public function xmlDocument(int $id, bool $preliminary): array
+    {
+        $invoice = $this->invoice($id);
+        $stamped = trim((string) ($invoice['uuid'] ?? '')) !== '';
+        if ($stamped === $preliminary) {
+            throw new RuntimeException('El XML solicitado no corresponde al estado de timbrado de la factura.');
+        }
+        $bytes = $this->system14Xml($invoice, $preliminary);
+        if ($bytes === null) {
+            throw new RuntimeException('El XML de la factura no está disponible.');
+        }
+        return ['filename' => ($preliminary ? 'Pre-' : '') . "Factura-{$id}.xml", 'bytes' => $bytes];
+    }
+
+    private function system14Xml(array $invoice, bool $preliminary = false): ?string
     {
         $invoiceId = (int) ($invoice['id'] ?? 0);
         $uuid = trim((string) ($invoice['uuid'] ?? ''));
         if ($invoiceId <= 0) return null;
         if (function_exists('curl_init')) {
-            $handle = curl_init(self::SYSTEM14_XML_URL . rawurlencode((string) $invoiceId));
+            $url = $preliminary ? self::SYSTEM14_PRE_XML_URL . $invoiceId . '.xml' : self::SYSTEM14_XML_URL . $invoiceId;
+            $handle = curl_init($url);
             curl_setopt_array($handle, [
                 CURLOPT_RETURNTRANSFER => true,
                 CURLOPT_CONNECTTIMEOUT => 12,
@@ -207,7 +226,7 @@ final class InvoiceEmailService
             }
             if ($error !== '') error_log('InvoiceEmail XML download: ' . $error);
         }
-        $stored = (string) ($invoice['xml_firmado'] ?? '');
+        $stored = $preliminary ? '' : (string) ($invoice['xml_firmado'] ?? '');
         return $this->isXml($stored, $uuid) ? $stored : null;
     }
 

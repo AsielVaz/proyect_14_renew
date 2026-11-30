@@ -19,6 +19,7 @@ final class ComplementEmailService
         private readonly PDO $pdo,
         private readonly PdfDocumentService $documents,
         private readonly ?string $xmlStorageRoot = null,
+        private readonly ?ClientPortalAccess $portal = null,
     ) {
     }
 
@@ -137,9 +138,11 @@ final class ComplementEmailService
 
     private function complement(int $id): array
     {
+        $client = $this->portal === null ? 'COALESCE(cc.id_cliente, CAST(fc.nombre AS UNSIGNED))' : 'CAST(fc.nombre AS UNSIGNED)';
+        $scope = $this->portal?->scope('fc.nombre') ?? '';
         $query = $this->pdo->prepare('SELECT fc.id, fc.serie, fc.folio, fc.uuid, fc.total_factura,
             fc.xml_firmado, fc.razon AS company_id, fc.fecha_pago,
-            COALESCE(cc.id_cliente, CAST(fc.nombre AS UNSIGNED)) AS client_id,
+            ' . $client . ' AS client_id,
             e.razon AS empresa, e.rfc AS empresa_rfc,
             c.nombre AS cliente, NULLIF(TRIM(c.correo2), "") AS client_email,
             c.correo2_2_f AS client_email_copy_1, c.correo2_3_f AS client_email_copy_2,
@@ -149,8 +152,8 @@ final class ComplementEmailService
             FROM facturas_complementos fc
             LEFT JOIN empresas e ON e.id = fc.razon
             LEFT JOIN claves_cortas cc ON cc.id = CAST(fc.id_clave_corta AS UNSIGNED)
-            LEFT JOIN clientes c ON c.id = COALESCE(cc.id_cliente, CAST(fc.nombre AS UNSIGNED))
-            WHERE fc.id = :id LIMIT 1');
+            LEFT JOIN clientes c ON c.id = ' . $client . '
+            WHERE fc.id = :id' . $scope . ' LIMIT 1');
         $query->execute(['id' => $id]);
         $complement = $query->fetch();
         if (!$complement) throw new RuntimeException('El complemento solicitado no existe.');

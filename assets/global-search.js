@@ -164,7 +164,7 @@
         if (controller) controller.abort();
         controller = new AbortController();
         form.setAttribute('aria-busy', 'true');
-        setStatus('Buscando en pagos, facturas, complementos y capturas…');
+        setStatus('Buscando…');
         try {
             const url = new URL(window.location.href);
             url.search = '';

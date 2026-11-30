@@ -18,7 +18,7 @@ final class PaymentComplementRepository
         '4' => 'Retención 4%',
     ];
 
-    public function __construct(private readonly PDO $pdo)
+    public function __construct(private readonly PDO $pdo, private readonly ?ClientPortalAccess $portal = null)
     {
     }
 
@@ -34,6 +34,7 @@ final class PaymentComplementRepository
         $offset = ($page - 1) * $perPage;
         $limit = $perPage + 1;
         $where = ' WHERE 1 = 1';
+        $where .= $this->portal?->scope('fc.nombre') ?? '';
         $params = [];
         if ($search !== '') {
             $textCondition = "CONCAT_WS(' ', CAST(fc.id AS CHAR), fc.uuid, c.nombre,
@@ -56,13 +57,15 @@ final class PaymentComplementRepository
             $params['date_to'] = (new \DateTimeImmutable($dateTo))->modify('+1 day')->format('Y-m-d') . ' 00:00:00';
         }
 
-        $query = $this->pdo->prepare("SELECT fc.id, fc.serie, fc.folio, fc.total_factura,
+        $relatedInvoices = $this->portal === null ? '' : ' AND EXISTS (
+            SELECT 1 FROM facturas f WHERE f.id = rel.id_factura' . $this->portal->scope('f.nombre') . ')';
+        $query = $this->pdo->prepare("SELECT fc.id, fc.serie, fc.folio, fc.razon AS company_id, fc.total_factura,
             fc.uuid, fc.fecha_timbrado, fc.fecha_pago, fc.status, fc.status_error,
             fc.cadena AS tipo_complemento, c.nombre AS cliente,
             NULLIF(TRIM(c.correo2), '') AS cliente_correo, e.razon AS empresa,
             cc.razon_social AS receptor, cc.rfc, fp.forma_pago,
             COALESCE(cf.folio, fc.folio) AS folio_interno,
-            (SELECT COUNT(*) FROM facturar_rel_complementos rel WHERE rel.id_complemento = fc.id) AS facturas_relacionadas
+            (SELECT COUNT(*) FROM facturar_rel_complementos rel WHERE rel.id_complemento = fc.id{$relatedInvoices}) AS facturas_relacionadas
             FROM facturas_complementos fc
             LEFT JOIN clientes c ON c.id = fc.nombre
             LEFT JOIN empresas e ON e.id = fc.razon
@@ -88,16 +91,19 @@ final class PaymentComplementRepository
     public function formData(): array
     {
         return [
-            'companies' => $this->pdo->query('SELECT id, razon, rfc FROM empresas ORDER BY razon')->fetchAll(),
-            'clients' => $this->pdo->query('SELECT id, nombre FROM clientes WHERE COALESCE(activo, 1) = 1 ORDER BY nombre')->fetchAll(),
+            'companies' => $this->portal?->companies() ?? $this->pdo->query('SELECT id, razon, rfc FROM empresas ORDER BY razon')->fetchAll(),
+            'clients' => $this->portal?->walletOptions() ?? $this->pdo->query('SELECT id, nombre FROM clientes WHERE COALESCE(activo, 1) = 1 ORDER BY nombre')->fetchAll(),
             'forms' => $this->pdo->query('SELECT id, clave, forma_pago FROM formas_pago WHERE clave <> 99 ORDER BY clave')->fetchAll(),
         ];
     }
 
     public function receivers(int $clientId, int $companyId = 0): array
     {
+        $this->portal?->assertWallet($clientId);
         if ($companyId > 0) {
-            $query = $this->pdo->prepare(<<<'SQL'
+            $this->portal?->assertCompany($companyId);
+            $scope = $this->portal?->scope('f.nombre') ?? '';
+            $query = $this->pdo->prepare(<<<SQL
                 SELECT cc.id, cc.clave_corta, cc.razon_social, cc.rfc, cc.cp, cc.regimen_fiscal,
                        COALESCE(vivos.documentos_vivos, 0) AS documentos_vivos,
                        COALESCE(cc.documentos_vivos, 0) AS documentos_vivos_totales
@@ -111,7 +117,7 @@ final class PaymentComplementRepository
                         SELECT id_factura, SUM(monto) AS total_pagado
                         FROM facturar_rel_complementos GROUP BY id_factura
                     ) pagos_factura ON pagos_factura.id_factura = f.id
-                    WHERE f.razon = :company
+                    WHERE f.razon = :company{$scope}
                       AND f.metodo_pago = 2
                       AND COALESCE(f.uuid, '') <> ''
                       AND COALESCE(f.status, '') <> 'Cancelado'
@@ -144,6 +150,9 @@ final class PaymentComplementRepository
 
     public function invoiceByUuid(string $uuid, int $manualCompanyId = 0): ?array
     {
+        if ($manualCompanyId > 0) {
+            $this->portal?->assertCompany($manualCompanyId);
+        }
         $uuid = strtoupper(trim($uuid));
         if ($uuid === '') {
             return null;
@@ -173,6 +182,7 @@ final class PaymentComplementRepository
             throw new RuntimeException('El movimiento seleccionado no es válido.');
         }
 
+        $scope = $this->portal?->scope('p.nombre') ?? '';
         $query = $this->pdo->prepare("SELECT p.id, p.tipo_movimiento, p.id_factura, p.id_factura_res,
                 ABS(p.monto) AS movement_amount,
                 CAST(p.nombre AS UNSIGNED) AS client_id,
@@ -190,7 +200,7 @@ final class PaymentComplementRepository
               AND p.status = 'asignado'
               AND p.tipo_movimiento <> 'Abono por comisión'
               AND p.banco <> 'STP'
-              AND p.banco <> '99'
+              AND p.banco <> '99'{$scope}
             LIMIT 1");
         $query->execute(['id' => $paymentId]);
         $payment = $query->fetch();
@@ -238,9 +248,11 @@ final class PaymentComplementRepository
         }
 
         $payment = $this->paymentPrefill($paymentId);
+        $this->portal?->assertCompany($companyId);
         $this->assertReference('empresas', $companyId, 'empresa emisora');
         $receiverRfc = $this->receiverRfcForClient((int) $payment['client_id'], $receiverId);
         $movementAmount = (float) $payment['movement_amount'];
+        $scope = $this->portal?->scope('f.nombre') ?? '';
 
         $query = $this->pdo->prepare("SELECT f.id, f.uuid, f.serie, f.folio, f.total_iva,
                 f.xml_firmado, f.retencion_transporte, f.xml_total, f.xml_subtotal,
@@ -258,7 +270,7 @@ final class PaymentComplementRepository
                 FROM facturar_rel_complementos
                 GROUP BY id_factura
             ) rel ON rel.id_factura = f.id
-            WHERE f.razon = :company
+            WHERE f.razon = :company{$scope}
               AND UPPER(TRIM(cc.rfc)) = :receiver_rfc
               AND f.metodo_pago = 2
               AND COALESCE(f.uuid, '') <> ''
@@ -304,7 +316,7 @@ final class PaymentComplementRepository
             INNER JOIN empresas e ON e.id = f.razon
             INNER JOIN claves_cortas cc ON cc.id = f.id_clave_corta
             LEFT JOIN facturar_rel_complementos rel ON rel.id_factura = f.id
-            WHERE ' . $condition . '
+            WHERE ' . $condition . ($this->portal?->scope('f.nombre') ?? '') . '
             GROUP BY f.id, f.uuid, f.serie, f.folio, f.total_iva, f.nombre, f.razon,
                 f.id_clave_corta, f.metodo_pago, c.nombre, e.razon, cc.clave_corta, cc.razon_social
             ORDER BY f.id DESC LIMIT 1');
@@ -320,7 +332,9 @@ final class PaymentComplementRepository
 
     public function find(int $id): ?array
     {
-        $query = $this->pdo->prepare('SELECT fc.*, c.nombre AS cliente,
+        $paymentId = $this->portal === null ? '' :
+            '(SELECT p.id FROM pagos p WHERE p.id = fc.id_pago' . $this->portal->scope('p.nombre') . ') AS visible_payment_id,';
+        $query = $this->pdo->prepare('SELECT fc.*, ' . $paymentId . ' c.nombre AS cliente,
             NULLIF(TRIM(c.correo2), "") AS cliente_correo, e.razon AS empresa,
             cc.razon_social AS receptor, cc.rfc, fp.forma_pago
             FROM facturas_complementos fc
@@ -328,18 +342,22 @@ final class PaymentComplementRepository
             LEFT JOIN empresas e ON e.id = fc.razon
             LEFT JOIN claves_cortas cc ON cc.id = fc.id_clave_corta
             LEFT JOIN formas_pago fp ON fp.id = fc.forma_pago
-            WHERE fc.id = :id');
+            WHERE fc.id = :id' . ($this->portal?->scope('fc.nombre') ?? ''));
         $query->execute(['id' => $id]);
         $complement = $query->fetch();
         if (!$complement) {
             return null;
+        }
+        if ($this->portal !== null) {
+            $complement['id_pago'] = $complement['visible_payment_id'];
+            unset($complement['visible_payment_id']);
         }
         $relations = $this->pdo->prepare('SELECT rel.*, f.total_iva, c.nombre AS cliente,
             e.razon AS empresa FROM facturar_rel_complementos rel
             LEFT JOIN facturas f ON f.id = rel.id_factura
             LEFT JOIN clientes c ON c.id = f.nombre
             LEFT JOIN empresas e ON e.id = f.razon
-            WHERE rel.id_complemento = :id ORDER BY rel.id');
+            WHERE rel.id_complemento = :id' . ($this->portal?->scope('f.nombre') ?? '') . ' ORDER BY rel.id');
         $relations->execute(['id' => $id]);
         $complement['relations'] = $relations->fetchAll();
         return $complement;
@@ -350,6 +368,8 @@ final class PaymentComplementRepository
         $clientId = (int) ($input['client_id'] ?? 0);
         $receiverId = (int) ($input['receiver_id'] ?? 0);
         $companyId = (int) ($input['company_id'] ?? 0);
+        $this->portal?->assertWallet($clientId);
+        $this->portal?->assertCompany($companyId);
         $formId = (int) ($input['form_id'] ?? 0);
         $paymentId = (int) ($input['payment_id'] ?? 0);
         $paymentDate = trim((string) ($input['payment_date'] ?? ''));
@@ -377,6 +397,7 @@ final class PaymentComplementRepository
             $this->receiverRfcForClient($clientId, $receiverId);
             $paymentMaximum = null;
             if ($paymentId > 0) {
+                $scope = $this->portal?->scope('p.nombre') ?? '';
                 $payment = $this->pdo->prepare("SELECT p.id, p.tipo_movimiento, p.id_factura, p.id_factura_res,
                         CAST(p.nombre AS UNSIGNED) AS client_id,
                         CAST(COALESCE(ca.razon, p.empresa) AS UNSIGNED) AS company_id,
@@ -385,7 +406,7 @@ final class PaymentComplementRepository
                     LEFT JOIN captura ca ON ca.id = p.id_captura
                     WHERE p.id = :id AND p.status = 'asignado'
                       AND p.tipo_movimiento <> 'Abono por comisión'
-                      AND p.banco <> 'STP' AND p.banco <> '99'
+                      AND p.banco <> 'STP' AND p.banco <> '99'{$scope}
                     FOR UPDATE");
                 $payment->execute(['id' => $paymentId]);
                 $paymentRow = $payment->fetch();
@@ -413,7 +434,8 @@ final class PaymentComplementRepository
 
             $invoiceQuery = $this->pdo->prepare('SELECT id, uuid, serie, folio, total_iva, nombre,
                 razon, id_clave_corta, metodo_pago, xml_firmado, retencion_transporte,
-                xml_total, xml_subtotal FROM facturas WHERE UPPER(uuid) = :uuid
+                xml_total, xml_subtotal FROM facturas WHERE UPPER(uuid) = :uuid'
+                . ($this->portal?->scope('nombre') ?? '') . '
                 ORDER BY id DESC LIMIT 1 FOR UPDATE');
             $paidQuery = $this->pdo->prepare('SELECT COALESCE(SUM(monto), 0) AS paid,
                 GREATEST(COALESCE(MAX(num_pago), 0), 0) + 1 AS next_installment
@@ -672,7 +694,8 @@ final class PaymentComplementRepository
     {
         $this->pdo->beginTransaction();
         try {
-            $query = $this->pdo->prepare('SELECT id, uuid, id_pago FROM facturas_complementos WHERE id = :id FOR UPDATE');
+            $query = $this->pdo->prepare('SELECT id, uuid, id_pago FROM facturas_complementos WHERE id = :id'
+                . ($this->portal?->scope('nombre') ?? '') . ' FOR UPDATE');
             $query->execute(['id' => $id]);
             $row = $query->fetch();
             if (!$row) {
@@ -681,10 +704,23 @@ final class PaymentComplementRepository
             if (trim((string) ($row['uuid'] ?? '')) !== '') {
                 throw new RuntimeException('Un complemento timbrado no puede eliminarse; debe seguir el proceso fiscal de cancelación.');
             }
+            $paymentId = (int) ($row['id_pago'] ?? 0);
+            if ($this->portal !== null) {
+                $invoices = $this->pdo->prepare('SELECT f.nombre FROM facturar_rel_complementos rel
+                    JOIN facturas f ON f.id = rel.id_factura WHERE rel.id_complemento = :id FOR UPDATE');
+                $invoices->execute(['id' => $id]);
+                foreach ($invoices->fetchAll(PDO::FETCH_COLUMN) as $walletId) {
+                    $this->portal->assertWallet($walletId);
+                }
+                if ($paymentId > 0) {
+                    $payment = $this->pdo->prepare('SELECT nombre FROM pagos WHERE id = :id FOR UPDATE');
+                    $payment->execute(['id' => $paymentId]);
+                    $this->portal->assertWallet($payment->fetchColumn());
+                }
+            }
             $this->pdo->prepare('DELETE FROM facturar_rel_complementos WHERE id_complemento = :id')->execute(['id' => $id]);
             $this->pdo->prepare('DELETE FROM complementos_folio WHERE id_factura = :id')->execute(['id' => $id]);
             $this->pdo->prepare('DELETE FROM facturas_complementos WHERE id = :id')->execute(['id' => $id]);
-            $paymentId = (int) ($row['id_pago'] ?? 0);
             if ($paymentId > 0) {
                 $replacement = $this->pdo->prepare("SELECT id FROM facturas_complementos
                     WHERE id_pago = :payment AND COALESCE(status, '') <> 'Cancelado'

@@ -10,9 +10,11 @@ use Throwable;
 
 final class MovementRepository
 {
-    public function __construct(private readonly PDO $pdo)
+    public function __construct(private readonly PDO $pdo, private readonly ?ClientPortalAccess $portal = null)
     {
-        $this->ensureSupportTables();
+        if ($this->portal === null) {
+            $this->ensureSupportTables();
+        }
     }
 
     public function page(
@@ -30,6 +32,13 @@ final class MovementRepository
         array $excludedCompanyIds = []
     ): array
     {
+        if ($this->portal !== null) {
+            if (!in_array($view, ['asignados', 'cartera'], true)) {
+                throw new RuntimeException('Tu usuario no tiene acceso a esta consulta de movimientos.');
+            }
+            $clientId = $this->portal->walletId;
+            $this->portal->assertWallet($clientId);
+        }
         $filterByClient = $clientId !== null && $clientId > 0 && in_array($view, ['asignados', 'reasignar', 'totales', 'cartera'], true);
         $documentFilters = is_array($documentFilters) ? $documentFilters : [$documentFilters];
         $documentFilters = $view === 'asignados'
@@ -287,10 +296,15 @@ final class MovementRepository
 
     public function companiesForFilter(): array
     {
-        return $this->pdo->query("SELECT id, razon
-            FROM empresas
-            WHERE comodin = 0 AND id <> 99
-            ORDER BY razon ASC, id ASC")->fetchAll();
+        $walletId = $this->portal?->walletId;
+        $scope = $walletId === null ? '' : " AND EXISTS (
+            SELECT 1 FROM pagos p LEFT JOIN captura c ON c.id = p.id_captura
+            WHERE p.nombre = :wallet AND p.status = 'asignado' AND COALESCE(c.razon, p.empresa) = e.id
+        )";
+        $query = $this->pdo->prepare("SELECT e.id, e.razon FROM empresas e
+            WHERE e.comodin = 0 AND e.id <> 99{$scope} ORDER BY e.razon ASC, e.id ASC");
+        $query->execute($walletId === null ? [] : ['wallet' => $walletId]);
+        return $query->fetchAll();
     }
 
     public static function markStpForReturn(PDO $pdo, int $orderId, int $operatorId): void
@@ -836,6 +850,9 @@ final class MovementRepository
 
     public function unassign(int $paymentId, int $operatorId): array
     {
+        if ($this->portal !== null) {
+            throw new RuntimeException('Tu usuario no puede desasignar movimientos.');
+        }
         return $this->transaction(function () use ($paymentId, $operatorId): array {
             return $this->unassignInternal($paymentId, $operatorId);
         });

@@ -6,6 +6,7 @@ use App\CatalogRepository;
 use App\ReportRepository;
 use App\MovementRepository;
 use App\InvoiceRepository;
+use App\ClientPortalAccess;
 use App\DashboardRepository;
 use App\PaymentComplementRepository;
 use App\CompanyPanelRepository;
@@ -267,13 +268,22 @@ function report_repository(): ReportRepository
 function movement_repository(): MovementRepository
 {
     static $repository;
-    return $repository ??= new MovementRepository(db());
+    return $repository ??= new MovementRepository(db(), client_portal_access());
+}
+
+function client_portal_access(): ?ClientPortalAccess
+{
+    if (!ClientPortalAccess::isClientRole((string) (current_user()['type'] ?? ''))) {
+        return null;
+    }
+    static $access;
+    return $access ??= ClientPortalAccess::load(db(), current_operator_id());
 }
 
 function invoice_repository(): InvoiceRepository
 {
     static $repository;
-    return $repository ??= new InvoiceRepository(db());
+    return $repository ??= new InvoiceRepository(db(), client_portal_access());
 }
 
 function xml_invoice_import_service(): XmlInvoiceImportService
@@ -285,7 +295,7 @@ function xml_invoice_import_service(): XmlInvoiceImportService
 function payment_complement_repository(): PaymentComplementRepository
 {
     static $repository;
-    return $repository ??= new PaymentComplementRepository(db());
+    return $repository ??= new PaymentComplementRepository(db(), client_portal_access());
 }
 
 function payment_notifier_repository(): PaymentNotifierRepository
@@ -335,7 +345,7 @@ function pdf_document_service(): PdfDocumentService
 function invoice_email_service(): InvoiceEmailService
 {
     static $service;
-    return $service ??= new InvoiceEmailService(db(), pdf_document_service());
+    return $service ??= new InvoiceEmailService(db(), pdf_document_service(), client_portal_access());
 }
 
 function complement_email_service(): ComplementEmailService
@@ -344,7 +354,8 @@ function complement_email_service(): ComplementEmailService
     return $service ??= new ComplementEmailService(
         db(),
         pdf_document_service(),
-        APP_ROOT . '/storage/fiscal/complements'
+        APP_ROOT . '/storage/fiscal/complements',
+        client_portal_access()
     );
 }
 
@@ -379,7 +390,7 @@ function statistics_repository(): StatisticsRepository
 function global_search_repository(): GlobalSearchRepository
 {
     static $repository;
-    return $repository ??= new GlobalSearchRepository(db());
+    return $repository ??= new GlobalSearchRepository(db(), client_portal_access());
 }
 
 function manual_email_service(): ManualEmailService

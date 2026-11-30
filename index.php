@@ -30,6 +30,29 @@ if (isset($_GET['webauthn'])) {
     handle_webauthn_endpoint((string) $_GET['webauthn']);
 }
 
+$clientPortal = client_portal_access();
+if ($clientPortal !== null) {
+    if ($_GET === [] && $_SERVER['REQUEST_METHOD'] === 'GET') {
+        redirect('?movement=asignados');
+    }
+    if (!App\ClientPortalAccess::allowsRoute($_GET, $_SERVER['REQUEST_METHOD'])
+        || ($clientPortal->walletId <= 0 && ($_GET['security'] ?? '') !== 'passkeys')) {
+        http_response_code(403);
+        header('Cache-Control: no-store');
+        $message = $clientPortal->walletId <= 0
+            ? 'Tu usuario no tiene una cartera asignada. Solicita la asignación a un administrador.'
+            : 'Tu usuario no tiene acceso a esta operación.';
+        if (isset($_GET['data']) || isset($_GET['global_search']) || isset($_GET['invoice_email']) || isset($_GET['complement_email'])) {
+            header('Content-Type: application/json; charset=UTF-8');
+            echo json_encode(['ok' => false, 'message' => $message], JSON_UNESCAPED_UNICODE);
+        } else {
+            header('Content-Type: text/plain; charset=UTF-8');
+            echo $message;
+        }
+        exit;
+    }
+}
+
 use App\Catalogs;
 use App\ManualEmailService;
 use App\Movements;
@@ -92,24 +115,33 @@ if (isset($_GET['document']) && $_SERVER['REQUEST_METHOD'] === 'GET') {
         }
         $documentType = (string) $_GET['document'];
         $documentKind = match ($documentType) {
-            'invoice_pdf', 'invoice_xml' => 'factura',
+            'invoice_pdf', 'invoice_xml', 'invoice_pre_xml' => 'factura',
             'complement_pdf', 'complement_xml' => 'complemento',
             default => throw new RuntimeException('Tipo de documento no disponible.'),
         };
-        $chatQueries = new App\ChatQueries(db());
-        $documentAccess = App\ChatAccess::load(db(), current_operator_id());
-        $chatQueries->assertDocument($documentKind, (int) $documentId, $documentAccess);
+        $chatQueries = null;
+        $documentAccess = null;
+        if ($clientPortal !== null) {
+            $clientPortal->assertDocument($documentKind, (int) $documentId);
+        } else {
+            $chatQueries = new App\ChatQueries(db());
+            $documentAccess = App\ChatAccess::load(db(), current_operator_id());
+            $chatQueries->assertDocument($documentKind, (int) $documentId, $documentAccess);
+        }
         $document = match ($documentType) {
             'invoice_pdf' => pdf_document_service()->invoice((int) $documentId),
-            'invoice_xml' => $chatQueries->invoiceXml((int) $documentId, $documentAccess),
+            'invoice_xml' => $chatQueries === null
+                ? invoice_email_service()->xmlDocument((int) $documentId, false)
+                : $chatQueries->invoiceXml((int) $documentId, $documentAccess),
+            'invoice_pre_xml' => invoice_email_service()->xmlDocument((int) $documentId, true),
             'complement_pdf' => pdf_document_service()->complement((int) $documentId),
             'complement_xml' => local_complement_stamp_service()->xmlDocument((int) $documentId),
             default => throw new RuntimeException('Tipo de documento no disponible.'),
         };
-        header('Content-Type: ' . ($documentType === 'complement_xml' ? 'application/xml; charset=UTF-8' : 'application/pdf'));
+        header('Content-Type: ' . (str_ends_with($documentType, '_xml') ? 'application/xml; charset=UTF-8' : 'application/pdf'));
         header('Content-Disposition: ' . (str_ends_with($documentType, '_xml') ? 'attachment' : 'inline') . '; filename="' . $document['filename'] . '"');
         header('Content-Length: ' . strlen($document['bytes']));
-        header('Cache-Control: private, max-age=0, must-revalidate');
+        header('Cache-Control: ' . ($clientPortal ? 'private, no-store' : 'private, max-age=0, must-revalidate'));
         echo $document['bytes'];
     } catch (RuntimeException $exception) {
         http_response_code(404);
@@ -128,6 +160,7 @@ if (isset($_GET['invoice_email']) && $_SERVER['REQUEST_METHOD'] === 'POST') {
     header('Content-Type: application/json; charset=UTF-8');
     try {
         verify_csrf();
+        $clientPortal?->assertDocument('factura', (int) ($_POST['invoice_id'] ?? 0));
         $result = invoice_email_service()->send(
             (int) ($_POST['invoice_id'] ?? 0),
             (string) ($_POST['email'] ?? ''),
@@ -154,6 +187,7 @@ if (isset($_GET['complement_email']) && $_SERVER['REQUEST_METHOD'] === 'POST') {
     header('Content-Type: application/json; charset=UTF-8');
     try {
         verify_csrf();
+        $clientPortal?->assertDocument('complemento', (int) ($_POST['complement_id'] ?? 0));
         $result = complement_email_service()->send(
             (int) ($_POST['complement_id'] ?? 0),
             (string) ($_POST['email'] ?? ''),
@@ -202,7 +236,9 @@ if (isset($_GET['fondeadora_mail']) && $_SERVER['REQUEST_METHOD'] === 'POST') {
 
 $canAccessCatalogs = Catalogs::isAllowed((string) (current_user()['type'] ?? ''));
 $catalogs = $canAccessCatalogs ? Catalogs::all() : [];
-$movements = Movements::allowedFor((string) (current_user()['type'] ?? ''));
+$movements = $clientPortal === null
+    ? Movements::allowedFor((string) (current_user()['type'] ?? ''))
+    : App\ClientPortalAccess::movementModules();
 $reports = Reports::all();
 $statistics = Statistics::all();
 $key = (string) ($_GET['catalog'] ?? '');
@@ -230,6 +266,12 @@ $invoicePendingOnly = $invoiceView === 'list' && ($_GET['pending'] ?? '') === '1
 $invoiceAutomaticOnly = $invoiceView === 'list' && ($_GET['automatic'] ?? '') === '1';
 $complementView = (string) ($_GET['complement'] ?? '');
 $complementModule = in_array($complementView, ['list', 'create', 'detail'], true);
+$canIssueFiscalDocuments = $clientPortal === null || $clientPortal->companies() !== [];
+if (!$canIssueFiscalDocuments && $_SERVER['REQUEST_METHOD'] === 'GET' && !isset($_GET['data'])
+    && ($invoiceView === 'create' || $complementView === 'create')) {
+    flash('error', 'Tu usuario no tiene empresas emisoras autorizadas.');
+    redirect($invoiceView === 'create' ? '?invoice=list' : '?complement=list');
+}
 $companyView = (string) ($_GET['companies'] ?? '');
 $companyModule = in_array($companyView, ['list', 'detail', 'captures', 'capture', 'movements', 'account', 'analyze'], true);
 $groupView = (string) ($_GET['groups'] ?? '');
@@ -607,12 +649,18 @@ if ($companyView === 'analyze' && in_array((string) ($_GET['data'] ?? ''), ['par
 
 if ($invoiceModule && isset($_GET['data'])) {
     header('Content-Type: application/json; charset=UTF-8');
-    $data = match ((string) $_GET['data']) {
-        'receivers' => invoice_repository()->receivers((int) ($_GET['client'] ?? 0)),
-        'concepts' => invoice_repository()->concepts((int) ($_GET['company'] ?? 0)),
-        default => throw new RuntimeException('Catálogo de facturación desconocido.'),
-    };
-    echo json_encode(['ok' => true, 'data' => $data], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR);
+    header('Cache-Control: no-store');
+    try {
+        $data = match ((string) $_GET['data']) {
+            'receivers' => invoice_repository()->receivers((int) ($_GET['client'] ?? 0)),
+            'concepts' => invoice_repository()->concepts((int) ($_GET['company'] ?? 0)),
+            default => throw new RuntimeException('Catálogo de facturación desconocido.'),
+        };
+        echo json_encode(['ok' => true, 'data' => $data], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR);
+    } catch (RuntimeException $exception) {
+        http_response_code(422);
+        echo json_encode(['ok' => false, 'message' => $exception->getMessage()], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+    }
     exit;
 }
 
@@ -698,6 +746,7 @@ try {
                 ignore_user_abort(true);
                 @set_time_limit(0);
                 try {
+                    $clientPortal?->assertDocument('complemento', $complementId, true);
                     $stampResult = local_complement_stamp_service()->stamp($complementId, $operatorId);
                 } catch (Throwable $stampException) {
                     if (!$stampOnSave) throw $stampException;
@@ -723,6 +772,7 @@ try {
                 redirect('?complement=list');
             } elseif ($postAction === 'complement_resend') {
                 $complementId = (int) ($_POST['id'] ?? 0);
+                $clientPortal?->assertDocument('complemento', $complementId);
                 ignore_user_abort(true);
                 @set_time_limit(180);
                 $emailResult = complement_email_service()->sendToComplementContact(
@@ -778,6 +828,7 @@ try {
                 ignore_user_abort(true);
                 @set_time_limit(0);
                 try {
+                    $clientPortal?->assertDocument('factura', $invoiceId, true);
                     $message = fiscal_document_service()->stampInvoice($invoiceId, $operatorId);
                 } catch (Throwable $stampException) {
                     if (!$stampOnSave) throw $stampException;
@@ -798,6 +849,7 @@ try {
                 redirect($stampOnSave ? '?invoice=list&q=' . $invoiceId : '?invoice=list');
             } elseif ($postAction === 'invoice_resend') {
                 $invoiceId = (int) ($_POST['id'] ?? 0);
+                $clientPortal?->assertDocument('factura', $invoiceId);
                 ignore_user_abort(true);
                 @set_time_limit(180);
                 $result = invoice_email_service()->sendToInvoiceContact($invoiceId, current_operator_id(), true, true);
@@ -1059,6 +1111,7 @@ if ($complementView === 'create' && isset($_GET['invoice_id'])) {
         if (!$complementPrefill || (int) $complementPrefill['metodo_pago'] !== 2) {
             throw new RuntimeException('La factura seleccionada no existe o no usa el método PPD.');
         }
+        $clientPortal?->assertCompany((int) $complementPrefill['company_id']);
         if (trim((string) $complementPrefill['uuid']) === '') {
             throw new RuntimeException('La factura PPD debe estar timbrada antes de crear su complemento de pago.');
         }
@@ -1221,6 +1274,7 @@ $passkeys = $securityModule ? passkey_repository()->publicCredentialsForUser(cur
         </button>
     </div>
     <nav class="main-nav">
+        <?php if ($clientPortal === null): ?>
         <a class="dashboard-link <?= $dashboardModule ? 'active' : '' ?>" href="./">
             <span class="nav-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 11.5 12 4l9 7.5M5.5 10v10h13V10M9.5 20v-6h5v6"/></svg></span>
             Panel principal
@@ -1233,6 +1287,7 @@ $passkeys = $securityModule ? passkey_repository()->publicCredentialsForUser(cur
             <span class="nav-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 11a3 3 0 1 0 0-6 3 3 0 0 0 0 6Zm8-1a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5ZM3 20a5 5 0 0 1 10 0m0-7a4 4 0 0 1 8 4v3"/></svg></span>
             Grupos de carteras
         </a>
+        <?php endif; ?>
         <?php if ($canAccessCatalogs): ?>
         <details class="catalog-menu" <?= $catalog ? 'open' : '' ?>>
             <summary>
@@ -1256,7 +1311,7 @@ $passkeys = $securityModule ? passkey_repository()->publicCredentialsForUser(cur
             </summary>
             <div class="catalog-links">
                 <?php foreach ($movements as $navKey => $item): ?>
-                    <?php if (in_array($navKey, ['totales', 'cartera', 'stp', 'consiliador-manual'], true)) continue; ?>
+                    <?php if (in_array($navKey, ['totales', 'stp', 'consiliador-manual'], true) || ($navKey === 'cartera' && $clientPortal === null)) continue; ?>
                     <a class="<?= $movementKey === $navKey ? 'active' : '' ?>" href="?movement=<?= e($navKey) ?>">
                         <span></span><?= e($item['label']) ?>
                     </a>
@@ -1268,9 +1323,10 @@ $passkeys = $securityModule ? passkey_repository()->publicCredentialsForUser(cur
             <div class="catalog-links">
                 <a class="<?= $invoiceView === 'list' ? 'active' : '' ?>" href="?invoice=list"><span></span>Facturas</a>
                 <a class="<?= $complementModule ? 'active' : '' ?>" href="?complement=list"><span></span>Complementos de pago</a>
-                <a class="<?= $isManualReconciliation ? 'active' : '' ?>" href="?movement=consiliador-manual"><span></span>Consiliador manual</a>
+                <?php if ($clientPortal === null): ?><a class="<?= $isManualReconciliation ? 'active' : '' ?>" href="?movement=consiliador-manual"><span></span>Consiliador manual</a><?php endif; ?>
             </div>
         </details>
+        <?php if ($clientPortal === null): ?>
         <details class="catalog-menu report-menu" <?= ($report && !in_array($reportKey, ['correos-factura', 'correos-contexto'], true)) || in_array($movementKey, ['totales', 'stp'], true) || $bankingModule ? 'open' : '' ?>>
             <summary>
                 <span><span class="nav-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3h12v18H6V3Zm3 5h6m-6 4h6m-6 4h4"/></svg></span> Reportes</span>
@@ -1315,6 +1371,7 @@ $passkeys = $securityModule ? passkey_repository()->publicCredentialsForUser(cur
                 <?php endforeach; ?>
             </div>
         </details>
+        <?php endif; ?>
     </nav>
     <?php $signedUser = current_user(); ?>
     <div class="session-user">
@@ -1341,9 +1398,9 @@ $passkeys = $securityModule ? passkey_repository()->publicCredentialsForUser(cur
             <?php if ($securityModule): ?><p class="topbar-description">Administra los dispositivos que pueden autenticar tu cuenta sin contraseña.</p><?php endif; ?>
         </div>
         <div class="topbar-actions">
-            <button type="button" class="button" data-chat-open aria-haspopup="dialog" aria-controls="s14-chat">
+            <?php if ($clientPortal === null): ?><button type="button" class="button" data-chat-open aria-haspopup="dialog" aria-controls="s14-chat">
                 Asistente
-            </button>
+            </button><?php endif; ?>
             <button type="button" class="global-search-trigger" data-global-search-open aria-haspopup="dialog" aria-controls="global-search-dialog">
                 <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6"/><path d="m16 16 4 4"/></svg>
                 <span>Buscar</span><kbd>Ctrl K</kbd>
@@ -1354,9 +1411,9 @@ $passkeys = $securityModule ? passkey_repository()->publicCredentialsForUser(cur
                 <a class="button primary" href="?movement=capturas-manuales&amp;view=manual&amp;action=form">+ Nueva captura</a>
             <?php elseif ($movementKey === 'traspasos' && $action !== 'form'): ?>
                 <a class="button primary" href="?movement=traspasos&amp;action=form">+ Nuevo traspaso</a>
-            <?php elseif ($invoiceView === 'list'): ?>
+            <?php elseif ($invoiceView === 'list' && $canIssueFiscalDocuments): ?>
                 <a class="button primary" href="?invoice=create">+ Nueva factura</a>
-            <?php elseif ($complementView === 'list'): ?>
+            <?php elseif ($complementView === 'list' && $canIssueFiscalDocuments): ?>
                 <a class="button primary" href="?complement=create">+ Nuevo complemento</a>
             <?php elseif ($dashboardModule): ?>
                 <div class="dashboard-calculator-shortcuts" aria-label="Calculadoras">
@@ -1373,7 +1430,7 @@ $passkeys = $securityModule ? passkey_repository()->publicCredentialsForUser(cur
         <section class="global-search-dialog" id="global-search-dialog" role="dialog" aria-modal="true" aria-labelledby="global-search-title" aria-describedby="global-search-help">
             <header class="global-search-header">
                 <span class="global-search-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6"/><path d="m16 16 4 4"/></svg></span>
-                <div><h2 id="global-search-title">Búsqueda general</h2><p id="global-search-help">Busca pagos, facturas y capturas de estados de cuenta.</p></div>
+                <div><h2 id="global-search-title">Búsqueda general</h2><p id="global-search-help"><?= $clientPortal ? 'Busca movimientos, facturas y complementos de tu cartera.' : 'Busca pagos, facturas y capturas de estados de cuenta.' ?></p></div>
                 <button type="button" class="global-search-close" data-global-search-close aria-label="Cerrar búsqueda"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg></button>
             </header>
             <form class="global-search-form" data-global-search-form role="search">
@@ -1679,8 +1736,11 @@ $passkeys = $securityModule ? passkey_repository()->publicCredentialsForUser(cur
             $invoiceComplementContext = $complementPrefill !== null;
             $paymentComplementContext = $complementPaymentPrefill !== null;
             $complementHeaderPrefill = $complementPrefill ?? $complementPaymentPrefill;
-            $complementInitialClientId = (int) ($complementHeaderPrefill['client_id'] ?? 0);
+            $complementInitialClientId = (int) ($complementHeaderPrefill['client_id'] ?? $clientPortal?->walletId ?? 0);
             $complementInitialCompanyId = (int) ($complementHeaderPrefill['company_id'] ?? 0);
+            if ($clientPortal && !$clientPortal->canIssue($complementInitialCompanyId)) {
+                $complementInitialCompanyId = !$complementHeaderPrefill && count($complementData['companies']) === 1 ? (int) $complementData['companies'][0]['id'] : 0;
+            }
             $paymentPrefillReceivers = $complementInitialClientId > 0
                 ? payment_complement_repository()->receivers($complementInitialClientId, $complementInitialCompanyId)
                 : [];
@@ -1707,7 +1767,7 @@ $passkeys = $securityModule ? passkey_repository()->publicCredentialsForUser(cur
                     <div class="panel-heading"><div><p class="eyebrow">Datos del pago</p><h2>Emisor y receptor</h2></div><a class="button" href="?complement=list">Volver</a></div>
                     <div class="form-grid invoice-header-grid">
                         <label class="field"><span>Empresa emisora *</span><select name="company_id" id="complementCompany" required><option value="">Seleccionar…</option><?php foreach ($complementData['companies'] as $item): ?><option value="<?= e($item['id']) ?>" <?= (int) $item['id'] === $complementInitialCompanyId ? 'selected' : '' ?>><?= e($item['razon']) ?> · <?= e($item['rfc']) ?></option><?php endforeach; ?></select></label>
-                        <label class="field"><span>Cliente *</span><select name="client_id" id="complementClient" required><option value="">Seleccionar…</option><?php foreach ($complementData['clients'] as $item): ?><option value="<?= e($item['id']) ?>" <?= (int) $item['id'] === $complementInitialClientId ? 'selected' : '' ?>><?= e($item['nombre']) ?></option><?php endforeach; ?></select></label>
+                        <label class="field"><span><?= $clientPortal ? 'Cartera' : 'Cliente *' ?></span><select name="client_id" id="complementClient" required><?php if ($clientPortal === null): ?><option value="">Seleccionar…</option><?php endif; ?><?php foreach ($complementData['clients'] as $item): ?><option value="<?= e($item['id']) ?>" <?= (int) $item['id'] === $complementInitialClientId ? 'selected' : '' ?>><?= e($item['nombre']) ?></option><?php endforeach; ?></select></label>
                         <label class="field"><span>Razón social / clave corta *</span>
                             <select name="receiver_id" id="complementReceiver" required<?= $complementInitialClientId <= 0 ? ' disabled' : '' ?>>
                                 <option value=""><?= $complementInitialClientId > 0 ? 'Seleccionar…' : 'Selecciona primero un cliente…' ?></option>
@@ -1724,7 +1784,7 @@ $passkeys = $securityModule ? passkey_repository()->publicCredentialsForUser(cur
                             <label class="field"><span>Movimiento de pago</span><input type="number" name="payment_id" min="1" placeholder="ID opcional"></label>
                         <?php endif; ?>
                     </div>
-                    <?php if ($paymentComplementContext): ?><div class="complement-payment-context" role="note"><span aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M5 4h14v16H5V4Zm3 4h8M8 12h8m-8 4h5"/></svg></span><div><strong>Movimiento #<?= e($complementPaymentPrefill['id']) ?> precargado</strong><p>Empresa y cliente se sugieren desde el movimiento, pero puedes cambiarlos. Disponible para aplicar: <b data-complement-payment-remaining><?= e(report_value($complementPaymentPrefill['maximum'], 'money')) ?></b>.</p></div></div><?php endif; ?>
+                    <?php if ($paymentComplementContext): ?><div class="complement-payment-context" role="note"><span aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M5 4h14v16H5V4Zm3 4h8M8 12h8m-8 4h5"/></svg></span><div><strong>Movimiento #<?= e($complementPaymentPrefill['id']) ?> precargado</strong><p><?= $clientPortal ? 'Selecciona una empresa emisora autorizada para tu usuario.' : 'Empresa y cliente se sugieren desde el movimiento, pero puedes cambiarlos.' ?> Disponible para aplicar: <b data-complement-payment-remaining><?= e(report_value($complementPaymentPrefill['maximum'], 'money')) ?></b>.</p></div></div><?php endif; ?>
                 </section>
                 <section class="panel invoice-concepts-panel">
                     <div class="panel-heading"><div><p class="eyebrow">Documentos relacionados</p><h2>Facturas PPD</h2><?php if ($paymentComplementContext): ?><p class="panel-copy">Al seleccionar una clave corta, se muestran las facturas pendientes de su RFC y de la empresa emisora.</p><?php endif; ?></div></div>
@@ -1750,7 +1810,7 @@ $passkeys = $securityModule ? passkey_repository()->publicCredentialsForUser(cur
             <?php else: ?>
                 <section class="report-intro"><p>Relación fiscal y aplicación del pago a sus facturas PPD.</p><span class="operation-badge"><?= e(trim((string) ($complement['uuid'] ?? '')) !== '' ? 'Timbrado' : 'Pendiente de timbrado') ?></span></section>
                 <section class="panel">
-                    <div class="panel-heading"><div><p class="eyebrow">Complemento #<?= e($complement['id']) ?></p><h2><?= e(($complement['serie'] ?? 'P') . ($complement['folio'] ?? '')) ?></h2><p class="panel-copy"><?= e($complement['uuid'] ?: 'Aún no tiene UUID fiscal') ?></p></div><div class="panel-actions"><?php if (trim((string) ($complement['uuid'] ?? '')) === ''): ?><form method="post" data-confirm="¿Timbrar este complemento con el tratamiento fiscal definido al crearlo?" data-confirm-title="Timbrar complemento"><input type="hidden" name="csrf_token" value="<?= e(csrf_token()) ?>"><input type="hidden" name="action" value="complement_stamp"><input type="hidden" name="id" value="<?= e($complement['id']) ?>"><button type="submit" class="button primary">Timbrar complemento</button></form><?php else: ?><button type="button" class="button primary" data-complement-email-trigger data-complement-id="<?= e($complement['id']) ?>" data-complement-folio="<?= e(($complement['serie'] ?? 'P') . ($complement['folio'] ?? '')) ?>" data-complement-email="<?= e($complement['cliente_correo'] ?? '') ?>">Enviar a otro correo</button><?php endif; ?><a class="button" href="?complement=list">Volver</a></div></div>
+                    <div class="panel-heading"><div><p class="eyebrow">Complemento #<?= e($complement['id']) ?></p><h2><?= e(($complement['serie'] ?? 'P') . ($complement['folio'] ?? '')) ?></h2><p class="panel-copy"><?= e($complement['uuid'] ?: 'Aún no tiene UUID fiscal') ?></p></div><div class="panel-actions"><?php if (trim((string) ($complement['uuid'] ?? '')) === ''): ?><?php if ($clientPortal === null || $clientPortal->canIssue((int) $complement['razon'])): ?><form method="post" data-confirm="¿Timbrar este complemento con el tratamiento fiscal definido al crearlo?" data-confirm-title="Timbrar complemento"><input type="hidden" name="csrf_token" value="<?= e(csrf_token()) ?>"><input type="hidden" name="action" value="complement_stamp"><input type="hidden" name="id" value="<?= e($complement['id']) ?>"><button type="submit" class="button primary">Timbrar complemento</button></form><?php endif; ?><?php else: ?><button type="button" class="button primary" data-complement-email-trigger data-complement-id="<?= e($complement['id']) ?>" data-complement-folio="<?= e(($complement['serie'] ?? 'P') . ($complement['folio'] ?? '')) ?>" data-complement-email="<?= e($complement['cliente_correo'] ?? '') ?>">Enviar a otro correo</button><?php endif; ?><a class="button" href="?complement=list">Volver</a></div></div>
                     <dl class="complement-detail-grid">
                         <div><dt>Empresa emisora</dt><dd><?= e($complement['empresa'] ?: '—') ?></dd></div><div><dt>Cliente</dt><dd><?= e($complement['cliente'] ?: '—') ?></dd></div>
                         <div><dt>Receptor</dt><dd><?= e($complement['receptor'] ?: '—') ?><small><?= e($complement['rfc'] ?: '') ?></small></dd></div><div><dt>Forma de pago</dt><dd><?= e(trim((string) ($complement['forma_pago'] ?? '—'))) ?></dd></div>
@@ -1768,20 +1828,20 @@ $passkeys = $securityModule ? passkey_repository()->publicCredentialsForUser(cur
             <?php $complementPage = max(1, (int) ($_GET['page'] ?? 1)); $complementSearch = trim((string) ($_GET['q'] ?? '')); [$complementFrom, $complementTo] = filter_date_range($_GET['from'] ?? '', $_GET['to'] ?? ''); $complementResult = payment_complement_repository()->paginate($complementSearch, $complementPage, 30, $complementFrom, $complementTo); $complementFilters = ['complement'=>'list','q'=>$complementSearch,'from'=>$complementFrom,'to'=>$complementTo]; ?>
             <section class="report-intro"><p>Complementos de recepción de pagos, sus facturas relacionadas y estado fiscal.</p><span class="operation-badge">CFDI tipo P</span></section>
             <section class="panel"><div class="panel-heading list-tools"><div><p class="eyebrow">Facturación</p><h2>Complementos de pago</h2><p class="panel-copy"><?= number_format(count($complementResult['rows'])) ?> resultados en esta página</p></div><form method="get" class="report-filters document-filters"><input type="hidden" name="complement" value="list"><input type="search" name="q" value="<?= e($complementSearch) ?>" placeholder="ID, UUID, RFC, cliente…" aria-label="Buscar complementos"><label><span>Desde</span><input type="date" name="from" value="<?= e($complementFrom) ?>"></label><label><span>Hasta</span><input type="date" name="to" value="<?= e($complementTo) ?>"></label><button class="button">Filtrar</button><a class="button" href="?<?= e(http_build_query($complementFilters + ['export'=>'xlsx'])) ?>">Exportar a Excel</a><?php if ($complementSearch !== '' || $complementFrom !== '' || $complementTo !== ''): ?><a class="button subtle" href="?complement=list">Limpiar</a><?php endif; ?></form></div>
-                <div class="table-wrap"><table class="movement-table invoice-table document-table"><thead><tr><th>ID / folio</th><th>Emisor</th><th>Receptor</th><th>Pago</th><th>Total</th><th>Timbrar</th><th>Estado / acciones</th></tr></thead><tbody><?php foreach ($complementResult['rows'] as $row): ?><?php $complementStamped = trim((string) ($row['uuid'] ?? '')) !== ''; ?><tr data-record-row data-record-kind="complement" data-record-id="<?= e($row['id']) ?>">
+                <div class="table-wrap"><table class="movement-table invoice-table document-table"><thead><tr><th>ID / folio</th><th>Emisor</th><th>Receptor</th><th>Pago</th><th>Total</th><th>Timbrar</th><th>Estado / acciones</th></tr></thead><tbody><?php foreach ($complementResult['rows'] as $row): ?><?php $complementStamped = trim((string) ($row['uuid'] ?? '')) !== ''; $canStampComplement = $clientPortal === null || $clientPortal->canIssue((int) $row['company_id']); ?><tr data-record-row data-record-kind="complement" data-record-id="<?= e($row['id']) ?>">
                     <td><span class="movement-cell-main">#<?= e($row['id']) ?></span><span class="movement-cell-secondary"><?= e(($row['serie'] ?? 'P') . ($row['folio_interno'] ?? $row['folio'] ?? '')) ?></span><span class="movement-cell-secondary"><b>Fecha:</b> <time datetime="<?= e($row['fecha_pago'] ?? '') ?>"><?= e(display_date($row['fecha_pago'] ?? '', true)) ?></time></span></td>
                     <td><span class="movement-cell-main"><?= e($row['empresa'] ?: '—') ?></span><span class="movement-cell-secondary"><?= e($row['facturas_relacionadas']) ?> factura(s)</span></td>
                     <td><span class="movement-cell-main"><?= e($row['cliente'] ?: '—') ?></span><span class="movement-cell-secondary"><?= e($row['rfc'] ?: '') ?> · <?= e($row['receptor'] ?: '') ?></span></td>
                     <td><span class="movement-cell-main"><?= e(trim((string) ($row['forma_pago'] ?? '—'))) ?></span><span class="movement-cell-secondary">Tratamiento <?= e($row['tipo_complemento'] ?: 'T') ?></span></td>
                     <td><?= e(report_value($row['total_factura'], 'money')) ?></td>
-                    <td class="document-stamp-cell"><?php if (!$complementStamped): ?><form method="post" data-confirm="¿Timbrar este complemento con el tratamiento fiscal definido al crearlo?" data-confirm-title="Timbrar complemento"><input type="hidden" name="csrf_token" value="<?= e(csrf_token()) ?>"><input type="hidden" name="action" value="complement_stamp"><input type="hidden" name="id" value="<?= e($row['id']) ?>"><button type="submit" class="button primary compact" aria-label="Timbrar complemento #<?= e($row['id']) ?>">Timbrar</button></form><?php else: ?><span aria-label="Complemento ya timbrado">—</span><?php endif; ?></td>
+                    <td class="document-stamp-cell"><?php if (!$complementStamped && $canStampComplement): ?><form method="post" data-confirm="¿Timbrar este complemento con el tratamiento fiscal definido al crearlo?" data-confirm-title="Timbrar complemento"><input type="hidden" name="csrf_token" value="<?= e(csrf_token()) ?>"><input type="hidden" name="action" value="complement_stamp"><input type="hidden" name="id" value="<?= e($row['id']) ?>"><button type="submit" class="button primary compact" aria-label="Timbrar complemento #<?= e($row['id']) ?>">Timbrar</button></form><?php else: ?><span aria-label="<?= $complementStamped ? 'Complemento ya timbrado' : 'Emisora sin autorización de timbrado' ?>">—</span><?php endif; ?></td>
                     <td><span class="movement-cell-main"><?= e($complementStamped ? 'Timbrado' : ($row['status'] ?: 'Pendiente')) ?></span><span class="movement-cell-secondary"><?= e($row['uuid'] ?: ($row['status_error'] ?: 'Sin UUID')) ?></span>
                         <div class="record-action-controls">
                             <button type="button" class="record-menu-trigger" data-record-menu-trigger aria-label="Abrir acciones del complemento #<?= e($row['id']) ?>">•••</button>
                             <div class="record-action-source" hidden>
                                 <a data-record-action data-action-label="Ver facturas asociadas" data-action-icon="⌕" href="?complement=detail&amp;id=<?= e($row['id']) ?>">Ver facturas asociadas</a>
                                 <?php if (!$complementStamped): ?>
-                                    <form method="post" data-confirm="¿Timbrar este complemento con el tratamiento fiscal definido al crearlo?" data-confirm-title="Timbrar complemento"><input type="hidden" name="csrf_token" value="<?= e(csrf_token()) ?>"><input type="hidden" name="action" value="complement_stamp"><input type="hidden" name="id" value="<?= e($row['id']) ?>"><button type="submit" data-record-action data-action-label="Timbrar complemento" data-action-icon="✓">Timbrar</button></form>
+                                    <?php if ($canStampComplement): ?><form method="post" data-confirm="¿Timbrar este complemento con el tratamiento fiscal definido al crearlo?" data-confirm-title="Timbrar complemento"><input type="hidden" name="csrf_token" value="<?= e(csrf_token()) ?>"><input type="hidden" name="action" value="complement_stamp"><input type="hidden" name="id" value="<?= e($row['id']) ?>"><button type="submit" data-record-action data-action-label="Timbrar complemento" data-action-icon="✓">Timbrar</button></form><?php endif; ?>
                                     <a data-record-action data-action-label="Vista PDF" data-action-icon="▧" href="?document=complement_pdf&amp;id=<?= e($row['id']) ?>" target="_blank" rel="noopener">PDF</a>
                                     <form method="post" data-confirm="¿Eliminar este complemento pendiente y todas sus relaciones?" data-confirm-title="Eliminar complemento"><input type="hidden" name="csrf_token" value="<?= e(csrf_token()) ?>"><input type="hidden" name="action" value="complement_delete"><input type="hidden" name="id" value="<?= e($row['id']) ?>"><button type="submit" data-record-action data-action-label="Eliminar pendiente" data-action-icon="×" data-action-danger>Eliminar</button></form>
                                 <?php else: ?>
@@ -1800,7 +1860,15 @@ $passkeys = $securityModule ? passkey_repository()->publicCredentialsForUser(cur
         <?php endif; ?>
     <?php elseif ($invoiceModule): ?>
         <?php if ($invoiceView === 'create'): ?>
-            <?php $invoiceData = invoice_repository()->formData(); $invoiceInitialCompanyId = (int) ($invoicePaymentPrefill['company_id'] ?? 0); $invoiceInitialClientId = (int) ($invoicePaymentPrefill['client_id'] ?? 0); $invoiceInitialReceiverId = (int) ($invoicePaymentPrefill['receiver_id'] ?? 0); ?>
+            <?php
+            $invoiceData = invoice_repository()->formData();
+            $invoiceInitialCompanyId = (int) ($invoicePaymentPrefill['company_id'] ?? 0);
+            $invoiceInitialClientId = (int) ($invoicePaymentPrefill['client_id'] ?? $clientPortal?->walletId ?? 0);
+            $invoiceInitialReceiverId = (int) ($invoicePaymentPrefill['receiver_id'] ?? 0);
+            if ($clientPortal && !$clientPortal->canIssue($invoiceInitialCompanyId)) {
+                $invoiceInitialCompanyId = !$invoicePaymentPrefill && count($invoiceData['companies']) === 1 ? (int) $invoiceData['companies'][0]['id'] : 0;
+            }
+            ?>
             <section class="report-intro"><p>Genera facturas con los catálogos de empresas, clientes, razones sociales, conceptos y claves fiscales de Sistema 14.</p><span class="operation-badge">Guardado transaccional</span></section>
             <form method="post" id="invoiceForm" data-confirm="¿Guardar esta factura y todos sus conceptos?" data-confirm-title="Confirmar factura"<?= $invoicePaymentPrefill ? ' data-prefill-receiver="' . e($invoiceInitialReceiverId) . '"' : '' ?><?= isset($invoicePaymentPrefill['withdrawal_id']) ? ' data-reconciliation-amount="' . e($invoicePaymentPrefill['amount']) . '"' : '' ?>>
                 <input type="hidden" name="csrf_token" value="<?= e(csrf_token()) ?>"><input type="hidden" name="action" value="invoice_create">
@@ -1809,7 +1877,7 @@ $passkeys = $securityModule ? passkey_repository()->publicCredentialsForUser(cur
                     <div class="panel-heading"><div><p class="eyebrow">Datos fiscales</p><h2>Emisor y receptor</h2></div><a class="button" href="?invoice=list">Volver</a></div>
                     <div class="form-grid invoice-header-grid">
                         <label class="field"><span>Empresa emisora *</span><select name="company_id" id="invoiceCompany" required><option value="">Seleccionar…</option><?php foreach ($invoiceData['companies'] as $item): ?><option value="<?= e($item['id']) ?>" <?= (int) $item['id'] === $invoiceInitialCompanyId ? 'selected' : '' ?>><?= e($item['razon']) ?> · <?= e($item['rfc']) ?></option><?php endforeach; ?></select></label>
-                        <label class="field"><span>Cliente *</span><select name="client_id" id="invoiceClient" required><option value="">Seleccionar…</option><?php foreach ($invoiceData['clients'] as $item): ?><option value="<?= e($item['id']) ?>" <?= (int) $item['id'] === $invoiceInitialClientId ? 'selected' : '' ?>><?= e($item['nombre']) ?></option><?php endforeach; ?></select></label>
+                        <label class="field"><span><?= $clientPortal ? 'Cartera' : 'Cliente *' ?></span><select name="client_id" id="invoiceClient" required><?php if ($clientPortal === null): ?><option value="">Seleccionar…</option><?php endif; ?><?php foreach ($invoiceData['clients'] as $item): ?><option value="<?= e($item['id']) ?>" <?= (int) $item['id'] === $invoiceInitialClientId ? 'selected' : '' ?>><?= e($item['nombre']) ?></option><?php endforeach; ?></select></label>
                         <label class="field"><span>Razón social / clave corta *</span><select name="receiver_id" id="invoiceReceiver" required disabled><option value="">Selecciona primero un cliente…</option></select></label>
                         <label class="field"><span>Régimen fiscal del receptor</span><input type="text" id="invoiceReceiverRegime" value="Selecciona una clave corta" readonly aria-readonly="true"><small>Se obtiene automáticamente de la clave corta seleccionada.</small></label>
                         <label class="field"><span>Método de pago *</span><select name="method_id" required><?php foreach ($invoiceData['methods'] as $item): ?><option value="<?= e($item['id']) ?>"><?= e($item['clave']) ?> · <?= e($item['metodo_pago']) ?></option><?php endforeach; ?></select></label>
@@ -1821,7 +1889,7 @@ $passkeys = $securityModule ? passkey_repository()->publicCredentialsForUser(cur
                         <label class="field"><span>Retención de IVA 4%</span><select name="retention" id="invoiceRetention"><option value="No">No</option><option value="Si">Sí</option></select></label>
                         <?php if ($invoicePaymentPrefill): ?><input type="hidden" name="payment_id" value="<?= e($invoicePaymentPrefill['id']) ?>"><label class="field"><span>Pago asociado</span><input type="text" value="#<?= e($invoicePaymentPrefill['id']) ?> · <?= e(report_value($invoicePaymentPrefill['amount'], 'money')) ?>" readonly aria-readonly="true"></label><?php else: ?><label class="field"><span>Pago asociado</span><input type="number" name="payment_id" min="1" placeholder="ID opcional"></label><?php endif; ?>
                     </div>
-                    <?php if ($invoicePaymentPrefill): ?><div class="complement-payment-context" role="note"><span aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M5 4h14v16H5V4Zm3 4h8M8 12h8m-8 4h5"/></svg></span><div><strong>Movimiento #<?= e($invoicePaymentPrefill['id']) ?> precargado</strong><?php if (isset($invoicePaymentPrefill['withdrawal_id'])): ?><p>Receptor identificado por el retiro #<?= e($invoicePaymentPrefill['withdrawal_id']) ?>. <a href="?movement=consiliador-manual&amp;day=<?= e($invoicePaymentPrefill['reconciliation_day']) ?>">Volver al Consiliador manual</a></p><?php else: ?><p>Empresa y cliente se sugieren automáticamente, pero ambos permanecen editables.</p><?php endif; ?></div></div><?php endif; ?>
+                    <?php if ($invoicePaymentPrefill): ?><div class="complement-payment-context" role="note"><span aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M5 4h14v16H5V4Zm3 4h8M8 12h8m-8 4h5"/></svg></span><div><strong>Movimiento #<?= e($invoicePaymentPrefill['id']) ?> precargado</strong><?php if (isset($invoicePaymentPrefill['withdrawal_id'])): ?><p>Receptor identificado por el retiro #<?= e($invoicePaymentPrefill['withdrawal_id']) ?>. <a href="?movement=consiliador-manual&amp;day=<?= e($invoicePaymentPrefill['reconciliation_day']) ?>">Volver al Consiliador manual</a></p><?php else: ?><p><?= $clientPortal ? 'Selecciona una empresa emisora autorizada para tu usuario.' : 'Empresa y cliente se sugieren automáticamente, pero ambos permanecen editables.' ?></p><?php endif; ?></div></div><?php endif; ?>
                 </section>
                 <section class="panel invoice-concepts-panel">
                     <div class="panel-heading"><div><p class="eyebrow">Partidas</p><h2>Conceptos de factura</h2><p class="panel-copy">Aquí se muestra el resumen. La configuración de cada partida se realiza en una ventana independiente.</p></div><div class="panel-actions"><button type="button" class="button" id="importInvoiceCapture" aria-haspopup="dialog" aria-controls="invoiceImportModal" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m0 0 4-4m-4 4-4-4M5 19h14"/></svg><span>Importar captura</span></button><button type="button" class="button primary" id="addInvoiceConcept" aria-haspopup="dialog" aria-controls="invoiceConceptModal" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg><span>Agregar concepto</span></button></div></div>
@@ -1922,31 +1990,31 @@ $passkeys = $securityModule ? passkey_repository()->publicCredentialsForUser(cur
                         <?php if ($invoiceSearch !== '' || $invoiceFrom !== '' || $invoiceTo !== ''): ?><a class="button subtle" href="?<?= e(http_build_query($invoiceClearSearch)) ?>">Limpiar</a><?php endif; ?>
                     </form>
                 </div>
-                <div class="table-wrap"><table class="movement-table invoice-table document-table"><thead><tr><th>ID / folio</th><th>Emisor</th><th>Receptor</th><th>Pago</th><th>Total</th><th>Fecha</th><th>Timbrar</th><th>Estado fiscal / acciones</th></tr></thead><tbody><?php foreach ($invoiceResult['rows'] as $row): ?><?php $invoiceStamped = trim((string) ($row['uuid'] ?? '')) !== ''; ?><tr data-record-row data-record-kind="invoice" data-record-id="<?= e($row['id']) ?>">
+                <div class="table-wrap"><table class="movement-table invoice-table document-table"><thead><tr><th>ID / folio</th><th>Emisor</th><th>Receptor</th><th>Pago</th><th>Total</th><th>Fecha</th><th>Timbrar</th><th>Estado fiscal / acciones</th></tr></thead><tbody><?php foreach ($invoiceResult['rows'] as $row): ?><?php $invoiceStamped = trim((string) ($row['uuid'] ?? '')) !== ''; $canStampInvoice = $clientPortal === null || $clientPortal->canIssue((int) $row['company_id']); ?><tr data-record-row data-record-kind="invoice" data-record-id="<?= e($row['id']) ?>">
                     <td><span class="movement-cell-main">#<?= e($row['id']) ?></span><span class="movement-cell-secondary"><?= e(($row['serie'] ?? '') . ($row['folio'] ?? '')) ?></span></td>
                     <td><span class="movement-cell-main"><?= e($row['empresa']) ?></span><span class="movement-cell-secondary"><?= e($row['usuario']) ?></span></td>
                     <td><span class="movement-cell-main"><?= e($row['cliente']) ?></span><span class="movement-cell-secondary"><?= e($row['rfc']) ?> · <?= e($row['receptor']) ?></span></td>
                     <td><span class="movement-cell-main"><?= e($row['metodo_pago']) ?></span><span class="movement-cell-secondary"><?= e($row['forma_pago']) ?> · <?= e($row['status_pago']) ?><?= $row['id_pago'] ? ' · Pago #' . e($row['id_pago']) : '' ?></span></td>
                     <td><?= e(report_value($row['total_iva'], 'money')) ?></td>
                     <td><time class="movement-cell-main" datetime="<?= e($row['fecha']) ?>"><?= e(display_date($row['fecha'], true)) ?></time></td>
-                    <td class="document-stamp-cell"><?php if (!$invoiceStamped): ?><form method="post" class="direct-stamp-form" data-confirm="¿Timbrar fiscalmente la factura #<?= e($row['id']) ?>? Esta operación emitirá el CFDI." data-confirm-title="Timbrar factura"><input type="hidden" name="csrf_token" value="<?= e(csrf_token()) ?>"><input type="hidden" name="action" value="invoice_stamp"><input type="hidden" name="id" value="<?= e($row['id']) ?>"><button type="submit" class="button primary compact" aria-label="Timbrar factura #<?= e($row['id']) ?>">Timbrar</button></form><?php else: ?><span aria-label="Factura ya timbrada">—</span><?php endif; ?></td>
+                    <td class="document-stamp-cell"><?php if (!$invoiceStamped && $canStampInvoice): ?><form method="post" class="direct-stamp-form" data-confirm="¿Timbrar fiscalmente la factura #<?= e($row['id']) ?>? Esta operación emitirá el CFDI." data-confirm-title="Timbrar factura"><input type="hidden" name="csrf_token" value="<?= e(csrf_token()) ?>"><input type="hidden" name="action" value="invoice_stamp"><input type="hidden" name="id" value="<?= e($row['id']) ?>"><button type="submit" class="button primary compact" aria-label="Timbrar factura #<?= e($row['id']) ?>">Timbrar</button></form><?php else: ?><span aria-label="<?= $invoiceStamped ? 'Factura ya timbrada' : 'Emisora sin autorización de timbrado' ?>">—</span><?php endif; ?></td>
                     <td><span class="movement-cell-main"><?= e($row['status'] ?: ($invoiceStamped ? 'Timbrada' : 'Pendiente')) ?></span><span class="movement-cell-secondary"><?= e($row['uuid'] ?: ($row['status_error'] ?: 'Sin UUID')) ?></span>
                         <div class="record-action-controls">
                             <button type="button" class="record-menu-trigger" data-record-menu-trigger aria-label="Abrir acciones de la factura #<?= e($row['id']) ?>">•••</button>
                             <div class="record-action-source" hidden>
                                 <?php if ((int) $row['method_id'] === 2): ?>
-                                    <a data-record-action data-action-label="Hacer complemento de pago" data-action-icon="$" href="?complement=create&amp;invoice_id=<?= e($row['id']) ?>" target="_blank" rel="noopener">Hacer complemento de pago</a>
+                                    <?php if ($canStampInvoice): ?><a data-record-action data-action-label="Hacer complemento de pago" data-action-icon="$" href="?complement=create&amp;invoice_id=<?= e($row['id']) ?>" target="_blank" rel="noopener">Hacer complemento de pago</a><?php endif; ?>
                                     <a data-record-action data-action-label="Ver complementos asociados" data-action-icon="⌕" href="?invoice=complements&amp;id=<?= e($row['id']) ?>">Ver complementos asociados</a>
                                 <?php endif; ?>
                                 <?php if (!$invoiceStamped): ?>
-                                    <form method="post" data-confirm="¿Timbrar fiscalmente la factura #<?= e($row['id']) ?>? Esta operación emitirá el CFDI." data-confirm-title="Timbrar factura"><input type="hidden" name="csrf_token" value="<?= e(csrf_token()) ?>"><input type="hidden" name="action" value="invoice_stamp"><input type="hidden" name="id" value="<?= e($row['id']) ?>"><button id="invoiceStamp<?= e($row['id']) ?>" type="submit" data-record-action data-action-label="Timbrar factura" data-action-icon="✓">Timbrar</button></form>
+                                    <?php if ($canStampInvoice): ?><form method="post" data-confirm="¿Timbrar fiscalmente la factura #<?= e($row['id']) ?>? Esta operación emitirá el CFDI." data-confirm-title="Timbrar factura"><input type="hidden" name="csrf_token" value="<?= e(csrf_token()) ?>"><input type="hidden" name="action" value="invoice_stamp"><input type="hidden" name="id" value="<?= e($row['id']) ?>"><button id="invoiceStamp<?= e($row['id']) ?>" type="submit" data-record-action data-action-label="Timbrar factura" data-action-icon="✓">Timbrar</button></form><?php endif; ?>
                                     <a data-record-action data-action-label="Ver PDF previo" data-action-icon="▧" href="?document=invoice_pdf&amp;id=<?= e($row['id']) ?>" target="_blank" rel="noopener">Ver PDF</a>
-                                    <a data-record-action data-action-label="Descargar PRE XML" data-action-icon="&lt;/&gt;" href="https://ultra.sistema14.com/api/xml/sinfirma/XML-factura-<?= e($row['id']) ?>.xml" target="_blank" rel="noopener">PRE XML</a>
+                                    <a data-record-action data-action-label="Descargar PRE XML" data-action-icon="&lt;/&gt;" href="<?= e($clientPortal ? '?document=invoice_pre_xml&id=' . $row['id'] : 'https://ultra.sistema14.com/api/xml/sinfirma/XML-factura-' . $row['id'] . '.xml') ?>" target="_blank" rel="noopener">PRE XML</a>
                                     <form method="post" data-confirm="¿Eliminar esta factura pendiente y todos sus conceptos?" data-confirm-title="Eliminar factura"><input type="hidden" name="csrf_token" value="<?= e(csrf_token()) ?>"><input type="hidden" name="action" value="invoice_delete"><input type="hidden" name="id" value="<?= e($row['id']) ?>"><button type="submit" data-record-action data-action-label="Eliminar pendiente" data-action-icon="×" data-action-danger>Eliminar</button></form>
                                 <?php else: ?>
                                     <button type="button" data-record-action data-action-label="Copiar UUID" data-action-icon="⧉" data-copy-uuid="<?= e($row['uuid']) ?>">Copiar UUID</button>
                                     <a data-record-action data-action-label="Ver PDF" data-action-icon="▧" href="?document=invoice_pdf&amp;id=<?= e($row['id']) ?>" target="_blank" rel="noopener">Ver PDF</a>
-                                    <a data-record-action data-action-label="Descargar XML" data-action-icon="&lt;/&gt;" href="https://ultra.sistema14.com/api/gateWayFactura.php?factura=<?= e($row['id']) ?>" target="_blank" rel="noopener">XML</a>
+                                    <a data-record-action data-action-label="Descargar XML" data-action-icon="&lt;/&gt;" href="<?= e($clientPortal ? '?document=invoice_xml&id=' . $row['id'] : 'https://ultra.sistema14.com/api/gateWayFactura.php?factura=' . $row['id']) ?>" target="_blank" rel="noopener">XML</a>
                                     <form method="post" data-confirm="¿Reenviar al correo principal del cliente el PDF y el XML timbrado?" data-confirm-title="Reenviar factura"><input type="hidden" name="csrf_token" value="<?= e(csrf_token()) ?>"><input type="hidden" name="action" value="invoice_resend"><input type="hidden" name="id" value="<?= e($row['id']) ?>"><button type="submit" data-record-action data-action-label="Reenviar por correo" data-action-icon="↗">Reenviar</button></form>
                                 <?php endif; ?>
                                 <button type="button" data-record-action data-action-label="Enviar a correo" data-action-icon="mail" data-invoice-email-trigger data-invoice-id="<?= e($row['id']) ?>" data-invoice-folio="<?= e(trim((string) (($row['serie'] ?? '') . ($row['folio'] ?? ''))) ?: ('#' . $row['id'])) ?>" data-invoice-email="<?= e($row['cliente_correo'] ?? '') ?>">Enviar a correo</button>
@@ -2079,7 +2147,7 @@ $passkeys = $securityModule ? passkey_repository()->publicCredentialsForUser(cur
             $movementPerPageValue = 'all';
             $movementPerPage = 0;
         }
-        $movementClientId = filter_input(INPUT_GET, 'client', FILTER_VALIDATE_INT) ?: null;
+        $movementClientId = $clientPortal?->walletId ?? (filter_input(INPUT_GET, 'client', FILTER_VALIDATE_INT) ?: null);
         $movementClient = $movementClientId ? movement_repository()->client($movementClientId) : null;
         $movementHasVisibleSearch = in_array($movementKey, ['sin-asignar', 'asignados'], true);
         $isTransferForm = $movementAction === 'transfer' && $action === 'form';
@@ -2097,7 +2165,7 @@ $passkeys = $securityModule ? passkey_repository()->publicCredentialsForUser(cur
             $movementListsAll ? '' : $movementSearch,
             $movementPage,
             $movementPerPage,
-            $movementClient ? $movementClientId : null,
+            $clientPortal?->walletId ?? ($movementClient ? $movementClientId : null),
             $movementDocumentFilters,
             $movementTypeFilter,
             $movementFrom,
@@ -2105,6 +2173,15 @@ $passkeys = $securityModule ? passkey_repository()->publicCredentialsForUser(cur
             $movementDateType,
             $movementExcludedCompanies
         );
+        $visibleMovementInvoices = $visibleMovementComplements = [];
+        if ($clientPortal !== null) {
+            $rows = $movementResult['rows'] ?? [];
+            $visibleMovementInvoices = $clientPortal->visibleDocumentIds('factura', array_merge(
+                array_column($rows, 'id_factura'),
+                array_column($rows, 'matched_invoice_id')
+            ));
+            $visibleMovementComplements = $clientPortal->visibleDocumentIds('complemento', array_column($rows, 'id_factura_res'));
+        }
         $movementPaginationQuery = [
             'movement' => $movementKey,
             'client' => $movementClient['id'] ?? null,
@@ -2139,7 +2216,7 @@ $passkeys = $securityModule ? passkey_repository()->publicCredentialsForUser(cur
         ?>
         <section class="report-intro movement-intro">
             <p><?= e($movementClient ? 'Movimientos de la cartera ' . $movementClient['nombre'] . ' (#' . $movementClient['id'] . ').' : $movement['description']) ?></p>
-            <?php if ($movementClient): ?><a class="button" href="?<?= e(http_build_query(['movement'=>$movementKey,'q'=>$movementSearch ?: null,'doc_filter'=>$movementDocumentFilters ?: null,'movement_type'=>$movementTypeFilter ?: null,'company_exclude'=>$movementExcludedCompanies ?: null,'from'=>$movementFrom ?: null,'to'=>$movementTo ?: null,'date_type'=>$movementDateType,'per_page'=>$movementSupportsFullPagination ? $movementPerPageValue : null])) ?>">Quitar filtro de cartera</a><?php endif; ?>
+            <?php if ($movementClient && $clientPortal === null): ?><a class="button" href="?<?= e(http_build_query(['movement'=>$movementKey,'q'=>$movementSearch ?: null,'doc_filter'=>$movementDocumentFilters ?: null,'movement_type'=>$movementTypeFilter ?: null,'company_exclude'=>$movementExcludedCompanies ?: null,'from'=>$movementFrom ?: null,'to'=>$movementTo ?: null,'date_type'=>$movementDateType,'per_page'=>$movementSupportsFullPagination ? $movementPerPageValue : null])) ?>">Quitar filtro de cartera</a><?php endif; ?>
             <?php if (in_array($movementAction, ['assign', 'reassign', 'unassign', 'transfer'], true)): ?>
                 <span class="operation-badge">Operación transaccional y auditada</span>
             <?php endif; ?>
@@ -2211,7 +2288,7 @@ $passkeys = $securityModule ? passkey_repository()->publicCredentialsForUser(cur
                     <?php if ($movementKey === 'cartera'): ?><fieldset class="movement-date-type"><legend>Filtrar rango por</legend><div><label><input type="radio" name="date_type" value="bank" <?= $movementDateType === 'bank' ? 'checked' : '' ?>><span>Fecha de banco</span></label><label><input type="radio" name="date_type" value="assigned" <?= $movementDateType === 'assigned' ? 'checked' : '' ?>><span>Fecha de asignación</span></label></div></fieldset><label class="movement-date-filter"><span>Desde</span><input type="date" name="from" value="<?= e($movementFrom) ?>"></label><label class="movement-date-filter"><span>Hasta</span><input type="date" name="to" value="<?= e($movementTo) ?>"></label><?php endif; ?>
                     <?php if ($movementKey === 'asignados'): ?><label class="movement-date-filter"><span>Fecha inicio</span><input type="date" name="from" value="<?= e($movementFrom) ?>" aria-label="Fecha de asignación inicial"></label><label class="movement-date-filter"><span>Fecha fin</span><input type="date" name="to" value="<?= e($movementTo) ?>" aria-label="Fecha de asignación final"></label><?php endif; ?>
                     <?php if ($movementKey === 'asignados'): ?><label class="movement-type-filter"><span>Tipo de movimiento</span><select name="movement_type" data-movement-type-filter><?php foreach ($movementTypeFilterLabels as $filterValue => $filterLabel): ?><option value="<?= e($filterValue) ?>" <?= $movementTypeFilter === $filterValue ? 'selected' : '' ?>><?= e($filterLabel) ?></option><?php endforeach; ?></select></label><?php endif; ?>
-                    <?php if ($movementKey === 'asignados'): ?>
+                    <?php if ($movementKey === 'asignados' && $movementCompanies !== []): ?>
                         <?php $selectedMovementCompanyCount = count($movementCompanies) - count($movementExcludedCompanies); ?>
                         <div class="movement-company-filter-group">
                             <span>Empresas</span>
@@ -2273,10 +2350,15 @@ $passkeys = $securityModule ? passkey_repository()->publicCredentialsForUser(cur
                         $displayMovementInvoiceId = $isWithdrawalMovement
                             ? 0
                             : ($movementInvoiceId > 0 ? $movementInvoiceId : $matchedMovementInvoiceId);
+                        if ($clientPortal !== null) {
+                            $displayMovementInvoiceId = isset($visibleMovementInvoices[$displayMovementInvoiceId]) ? $displayMovementInvoiceId : 0;
+                            $movementComplementId = isset($visibleMovementComplements[$movementComplementId]) ? $movementComplementId : 0;
+                        }
                         $movementPendingInvoiceCount = max(0, (int) ($row['pending_invoice_count'] ?? 0));
                         $movementClientHasPendingInvoices = $movementPendingInvoiceCount > 0;
                         ?>
                         <?php $canCreateMovementComplement = $hasMovementContextActions
+                            && $canIssueFiscalDocuments
                             && !$isWithdrawalMovement
                             && (string) ($row['status'] ?? '') === 'asignado'
                             && abs((float) ($row['monto'] ?? 0)) > 0.005
@@ -2285,13 +2367,14 @@ $passkeys = $securityModule ? passkey_repository()->publicCredentialsForUser(cur
                             && !$hasStoredMovementDocument
                             && $matchedMovementInvoiceId <= 0; ?>
                         <?php $canCreateMovementInvoice = $hasMovementContextActions
+                            && $canIssueFiscalDocuments
                             && !$isWithdrawalMovement
                             && (string) ($row['status'] ?? '') === 'asignado'
                             && (int) ($row['client_id'] ?? 0) > 0
                             && (int) ($row['company_id'] ?? 0) > 0
                             && !$hasStoredMovementDocument
                             && $matchedMovementInvoiceId <= 0;
-                        $canAssignMovementDocument = $movementKey === 'asignados'
+                        $canAssignMovementDocument = $clientPortal === null && $movementKey === 'asignados'
                             && !$isWithdrawalMovement
                             && (string) ($row['status'] ?? '') === 'asignado'
                             && (int) ($row['company_id'] ?? 0) > 0
@@ -2304,6 +2387,7 @@ $passkeys = $securityModule ? passkey_repository()->publicCredentialsForUser(cur
                             && !$hasStoredMovementDocument
                             && $matchedMovementInvoiceId <= 0;
                         $movementComplementUnavailableWithoutDocuments = $hasMovementContextActions
+                            && $canIssueFiscalDocuments
                             && !$isWithdrawalMovement
                             && (string) ($row['status'] ?? '') === 'asignado'
                             && abs((float) ($row['monto'] ?? 0)) > 0.005
@@ -2984,7 +3068,7 @@ $passkeys = $securityModule ? passkey_repository()->publicCredentialsForUser(cur
     <?php endif; ?>
 </main>
 
-<?php require __DIR__ . '/views/chat.php'; ?>
+<?php if ($clientPortal === null) require __DIR__ . '/views/chat.php'; ?>
 
 <div class="glass-modal-backdrop" id="confirmationModal" hidden>
     <section class="glass-modal" role="dialog" aria-modal="true" aria-labelledby="confirmationTitle" aria-describedby="confirmationMessage">
@@ -3802,7 +3886,7 @@ $passkeys = $securityModule ? passkey_repository()->publicCredentialsForUser(cur
         recalculateInvoice();
     });
 
-    if (invoiceForm && invoiceClient?.value && invoiceCompany?.value) {
+    if (invoiceForm && invoiceClient?.value) {
         Promise.all([
             loadInvoiceCatalog('receivers', invoiceClient.value, invoiceReceiver),
             loadInvoiceCatalog('concepts', invoiceCompany.value, invoiceConcept),
