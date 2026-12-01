@@ -18,7 +18,7 @@ final class ChatCollection
     ];
 
     public static function request(
-        string $text, array $previous, ?string $lastTool = null, ?array $pendingStp = null, ?int $recentInvoice = null, array $reference = []
+        string $text, array $previous, ?string $lastTool = null, ?array $pendingStp = null, ?int $recentInvoice = null, array $reference = [], array $monthly = []
     ): ?array
     {
         $text = preg_replace('/^\h*\d+[.)]\h*/m', '', $text) ?? $text;
@@ -55,8 +55,30 @@ final class ChatCollection
             }
         }
 
-        $catalog = ChatCatalogs::request($text, $reference);
+        $invoicing = self::monthlyInvoicingRequest($text, $lastTool === 'facturacion_mensual' ? $monthly : []);
+        if ($invoicing !== null) {
+            return $invoicing;
+        }
+        $recentGroup = $lastTool === 'facturacion_mensual' ? ($monthly['grupo_id'] ?? null) : null;
+        if ($recentGroup !== null) {
+            $reference = ['grupo_id'=>$recentGroup] + $reference;
+        }
+        $catalogText = preg_replace('/^y (?=(?:cuant[oa]s|cuenta)\b)/', '', $text) ?? $text;
+        $catalog = ChatCatalogs::request($catalogText, $reference);
         if ($catalog !== null) {
+            if ($recentGroup !== null && !empty($monthly['filtros']['grupo_id']) && ($catalog['filtros']['catalogo'] ?? null) === 'carteras'
+                && !empty($catalog['filtros']['contar'])) {
+                $filters = &$catalog['filtros'];
+                $defaultScope = ['catalogo'=>true,'contar'=>true,'estado'=>true,'limite'=>true];
+                if (array_diff_key($filters, $defaultScope) === [] && !preg_match('/\ben (?:todo )?(?:el )?sistema\b/', $catalogText)) {
+                    $filters['grupo_id'] = $recentGroup;
+                }
+                if (($filters['grupo_id'] ?? null) === $recentGroup && !empty($monthly['filtros']['solo_activas'])
+                    && !preg_match('/\ben total\b/', $catalogText)) {
+                    $filters['estado'] ??= 'activo';
+                }
+                unset($filters);
+            }
             return $catalog;
         }
 
@@ -188,6 +210,65 @@ final class ChatCollection
             }
         }
         return null;
+    }
+
+    private static function monthlyInvoicingRequest(string $text, array $previous): ?array
+    {
+        if (isset($previous['filtros']) && preg_match('/^(?:(?:esto|eso) )?de que (?:mes|periodo)(?: es)?$/', $text)) {
+            $from = $previous['mes_desde'] ?? null;
+            $to = $previous['mes_hasta'] ?? null;
+            $message = $from === null ? 'La consulta anterior no devolvió meses con facturación.'
+                : ($from === $to ? 'La consulta corresponde a ' . $from . '.'
+                    : 'La consulta muestra un desglose de ' . $from . ' a ' . $to . ', mes por mes.');
+            return ['modo'=>'aclarar_facturacion_mensual','mensaje'=>$message];
+        }
+        if (isset($previous['filtros']) && preg_match('/^(?:solo|solamente|unicamente) (?:las )?(?:carteras )?activas$/', $text)) {
+            return self::make('facturacion_mensual', ['solo_activas'=>true] + $previous['filtros'], 'facturacion_mensual');
+        }
+        if (!preg_match('/\bfactur(?:acion|ado|o|an|as?)\b/', $text)
+            || !preg_match('/\b(?:mensual(?:mente)?|por mes|al mes|cada mes|mes a mes)\b/', $text)) {
+            return null;
+        }
+
+        $filters = [];
+        $year = null;
+        if (preg_match('/\b(?:(?:del|de) (?:el )?a[ñn]o |de |en |durante )((?:19|20)\d{2})\b/u', $text, $yearMatch)) {
+            $year = $yearMatch[1];
+        } elseif (preg_match('/\b(?:este a[ñn]o|del a[ñn]o|a[ñn]o actual)\b/u', $text)) {
+            $year = (new DateTimeImmutable('today'))->format('Y');
+        }
+        if ($year !== null) {
+            $filters += ['desde'=>$year . '-01-01', 'hasta'=>$year . '-12-31'];
+        }
+        if (preg_match('/\b(?:solo|solamente|unicamente) (?:las )?(?:carteras )?activas\b|\bcarteras activas\b/', $text)) {
+            $filters['solo_activas'] = true;
+        }
+        if (preg_match('/\bempresa #?([1-9][0-9]{0,9})\b/', $text, $company)) {
+            $filters['empresa_id'] = (int) $company[1];
+        }
+        if (preg_match('/\b(grupo|cartera) (.+)$/', $text, $target)) {
+            $name = preg_split('/\s+(?:(?:de|del|en|durante) (?:el |este )?(?:a[ñn]o|empresa|\d{4})|(?:solo|solamente|unicamente) (?:las )?activas|por mes|mensualmente)\b/u', $target[2], 2)[0];
+            $name = trim($name, " \"'");
+            if ($name !== '' && !in_array($name, ['activa','activas'], true)) {
+                $key = $target[1] === 'grupo' ? 'grupo' : 'cliente';
+                if (preg_match('/^(?:(?:id |#)?([1-9][0-9]{0,9})|.+\s+\(#?([1-9][0-9]{0,9})\))$/', $name, $id)) {
+                    $filters[$key . '_id'] = (int) ($id[1] ?: $id[2]);
+                } else {
+                    $filters[$key] = $name;
+                }
+            }
+        } elseif (!empty($previous['grupo_id']) && preg_match('/\b(?:las|todas las) (?:\d+ )?carteras\b/', $text)) {
+            $filters['grupo_id'] = $previous['grupo_id'];
+        }
+        if (array_intersect_key($filters, array_flip(['cliente','cliente_id','grupo','grupo_id'])) === []) {
+            if (!isset($previous['filtros'])) {
+                return ['modo'=>'aclarar_facturacion_mensual','mensaje'=>'Indica el nombre o ID de la cartera o del grupo que quieres consultar.'];
+            }
+            $filters += $previous['filtros'];
+        } elseif (isset($previous['filtros'])) {
+            $filters += array_intersect_key($previous['filtros'], ['desde'=>true,'hasta'=>true,'empresa_id'=>true]);
+        }
+        return self::make('facturacion_mensual', $filters, 'facturacion_mensual');
     }
 
     private static function walletWithdrawalsRequest(string $text, array $filters, ?int $recentWallet): ?array
@@ -501,6 +582,9 @@ final class ChatCollection
             return $result['error'];
         }
         $tool = $request['herramienta'];
+        if ($tool === 'facturacion_mensual') {
+            return self::monthlyInvoicingReply($result);
+        }
         if ($tool === 'consultar_pagos' && ($request['filtros']['vista'] ?? null) === 'cartera'
             && ($request['filtros']['tipo'] ?? null) === 'retiro') {
             return self::walletWithdrawalsReply($request, $result);
@@ -759,6 +843,56 @@ final class ChatCollection
         }
         if ($result['hay_mas'] && $result['limite'] > 1) {
             $lines[] = 'Escribe «siguiente página» para verificar más facturas.';
+        }
+        return implode("\n", $lines);
+    }
+
+    private static function monthlyInvoicingReply(array $result): string
+    {
+        if (isset($result['candidatas'])) {
+            $options = array_map(static fn (array $row): string => $row['nombre'] . ' (#' . $row['id'] . ')', $result['candidatas']);
+            return 'Encontré varias coincidencias. Indica el ID de ' . ($result['tipo_seleccion'] === 'grupo' ? 'tu grupo' : 'tu cartera')
+                . ".\n" . implode("\n", $options);
+        }
+        if (!isset($result['seleccion'])) {
+            return $result['mensaje'] ?? ChatQueries::NOT_FOUND;
+        }
+        $selection = $result['seleccion'];
+        $heading = 'Facturación por mes · ' . ucfirst($selection['tipo']) . ' ' . $selection['nombre'] . ' (#' . $selection['id'] . ')';
+        if ($selection['tipo'] === 'grupo') {
+            $count = (int) $selection['carteras'];
+            $heading .= ' · ' . number_format($count) . ($count === 1 ? ' cartera' : ' carteras');
+            if ($result['solo_activas']) {
+                $heading .= $count === 1 ? ' activa' : ' activas';
+            }
+        }
+        $lines = [$heading, 'Importes con IVA de facturas timbradas vigentes en Sistema 14.'];
+        $period = $result['periodo'];
+        $months = [];
+        $totals = [];
+        if (isset($period['desde'], $period['hasta']) && substr($period['desde'],0,4) === substr($period['hasta'],0,4)) {
+            $from = new DateTimeImmutable(substr($period['desde'],0,7) . '-01');
+            $to = substr($period['hasta'],0,7);
+            while ($from->format('Y-m') <= $to) {
+                $months[$from->format('Y-m')] = [];
+                $from = $from->modify('+1 month');
+            }
+        }
+        foreach ($result['filas'] as $row) {
+            $currency = $row['moneda'] ?: 'moneda sin identificar';
+            $amount = (float) $row['total'];
+            $totals[$currency] = ($totals[$currency] ?? 0) + $amount;
+            $months[$row['mes']][] = number_format($amount,2,'.',',') . ' ' . $currency
+                . ' (' . number_format($row['facturas']) . ((int) $row['facturas'] === 1 ? ' factura)' : ' facturas)');
+        }
+        if ($months === []) {
+            $lines[] = 'No encontré facturas timbradas vigentes para esa selección.';
+        }
+        foreach ($months as $month => $amounts) {
+            $lines[] = $month . ' · ' . ($amounts === [] ? '0 facturas' : implode(' · ', $amounts));
+        }
+        foreach ($totals as $currency => $amount) {
+            $lines[] = 'Total · ' . number_format($amount,2,'.',',') . ' ' . $currency;
         }
         return implode("\n", $lines);
     }

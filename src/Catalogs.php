@@ -53,7 +53,8 @@ final class Catalogs
                     'Saldo y operación' => 'Saldo inicial, estado operativo, alertas y límites.',
                 ],
                 'fields' => [
-                    'razon' => self::relation('Empresa', 'empresas', 'id', 'razon', true) + ['section' => 'Cuenta bancaria'],
+                    'razon' => self::relation('Empresa', 'empresas', 'id', 'razon', true)
+                        + ['section' => 'Cuenta bancaria', 'showRelatedNameInList' => true],
                     'banco' => self::text('Banco', true, 40),
                     'numero_cuenta' => self::text('Número de cuenta', true, 50),
                     'clabe_interbancaria' => self::text('CLABE interbancaria', true, 100),

@@ -74,6 +74,12 @@ final class ChatQueries
         $id = ['id' => $common['id']];
         $uuid = ['uuid' => ['type' => 'string', 'description' => 'UUID fiscal exacto, distinto del folio y del ID interno']];
         return [
+            'facturacion_mensual' => ['Suma el total con IVA de facturas timbradas por mes y moneda. Filtra por una cartera exacta o por un grupo. Para solo carteras activas usa solo_activas=true.', [
+                'cliente_id' => ['type'=>'integer','description'=>'ID de una cartera'],
+                'grupo_id' => ['type'=>'integer','description'=>'ID de un grupo, no cantidad de carteras'],
+                'grupo' => ['type'=>'string','description'=>'Nombre de un grupo de carteras'],
+                'solo_activas' => ['type'=>'boolean'],
+            ] + array_intersect_key($common, array_flip(['cliente','empresa_id','desde','hasta'])), []],
             'buscar_facturas' => ['Lista, cuenta o busca facturas por ID, folio, UUID, importe o filtros. Para saber quién creó la factura usa creador=true. Para la factura más reciente usa limite=1 y orden=recientes sin fechas, salvo que el usuario indique un periodo.', [
                 'creador' => ['type' => 'boolean', 'description' => 'Incluye el usuario que creó la factura'],
                 'referencia_factura' => ['type' => 'string', 'description' => 'Número sin etiqueta. Busca tanto el ID interno como el folio numérico y conserva las coincidencias ambiguas'],
@@ -201,6 +207,13 @@ final class ChatQueries
         if (($filters['con_diferencia'] ?? false) && ($filters['reporte'] ?? null) !== 'pagos-saldo') {
             throw new ChatException('El filtro de diferencias corresponde a Relación depósitos documentos.');
         }
+        if ($tool === 'facturacion_mensual') {
+            $wallet = isset($filters['cliente_id']) || isset($filters['cliente']);
+            $group = isset($filters['grupo_id']) || isset($filters['grupo']);
+            if ($wallet === $group) {
+                throw new ChatException('Indica una cartera o un grupo para consultar su facturación mensual.');
+            }
+        }
         if ($tool === 'consultar_saldos_carteras' && !($filters['todas_activas'] ?? false)
             && array_intersect_key($filters, array_flip(['grupo_id','grupo_nombre','cartera_nombre'])) === []) {
             throw new ChatException('Indica el grupo, el texto del nombre o si quieres todas las carteras activas.');
@@ -262,6 +275,7 @@ final class ChatQueries
             throw new ChatException('Tu cuenta no tiene permiso para esta consulta.', 403);
         }
         $result = match ($tool) {
+            'facturacion_mensual' => $this->monthlyInvoicing($filters, $access),
             'buscar_facturas' => $this->invoices($filters, $access),
             'consultar_estatus_sat' => $this->invoiceSatStatus($filters, $access),
             'detalle_factura' => $this->invoiceDetail($filters['id'], $access),
@@ -433,6 +447,66 @@ final class ChatQueries
             FROM facturas f LEFT JOIN empresas e ON e.id = f.razon
             LEFT JOIN claves_cortas cc ON cc.id = f.id_clave_corta LEFT JOIN clientes c ON c.id = f.nombre
             WHERE {$where} ORDER BY {$order} {$window}", $params);
+    }
+
+    private function walletSelectionCandidates(array $filters, ChatAccess $access, bool $byGroup): array
+    {
+        $criterion = $byGroup ? 'grupo' : 'cliente';
+        $key = $criterion . '_id';
+        $params = [];
+        $scope = $access->conditions('c.empresa', 'c.id', $params);
+        $column = $byGroup ? 'g.nombre' : 'c.nombre';
+        $idColumn = $byGroup ? 'g.id' : 'c.id';
+        $match = isset($filters[$key]) ? "{$idColumn} = " . ChatAccess::bind($params, $filters[$key])
+            : self::contains("LOWER({$column})", mb_strtolower($filters[$criterion]), $params);
+        if (isset($filters[$key], $filters[$criterion])) {
+            $match .= ' AND ' . self::contains("LOWER({$column})", mb_strtolower($filters[$criterion]), $params);
+        }
+        $from = $byGroup ? 'grupo g JOIN clientes c ON c.grupo=g.id' : 'clientes c LEFT JOIN grupo g ON g.id=c.grupo';
+        $rank = isset($filters[$key]) ? '1' : "LOWER(TRIM({$column})) = "
+            . ChatAccess::bind($params, mb_strtolower($filters[$criterion]));
+        return $this->fetch("SELECT DISTINCT {$idColumn} AS id, {$column} AS nombre, g.id AS grupo_id, {$rank} AS exacta
+            FROM {$from} WHERE {$scope} AND {$match} ORDER BY exacta DESC, nombre, id LIMIT 10", $params);
+    }
+
+    private function monthlyInvoicing(array $filters, ChatAccess $access): array
+    {
+        $byGroup = isset($filters['grupo_id']) || isset($filters['grupo']);
+        $candidates = $this->walletSelectionCandidates($filters, $access, $byGroup);
+        $result = ['filas'=>[], 'hay_mas'=>false];
+        if ($candidates === []) {
+            return $result + ['mensaje'=>self::NOT_FOUND];
+        }
+        if (isset($candidates[1]) && (!$candidates[0]['exacta'] || $candidates[1]['exacta'])) {
+            return $result + ['candidatas'=>$candidates, 'tipo_seleccion'=>$byGroup ? 'grupo' : 'cartera'];
+        }
+        $selection = $candidates[0];
+        $params = [];
+        $scope = $access->conditions('f.razon', 'f.nombre', $params, false);
+        $match = ($byGroup ? 'c.grupo' : 'f.nombre') . ' = ' . ChatAccess::bind($params, (int) $selection['id']);
+        $active = !empty($filters['solo_activas']) ? ' AND c.activo=1' : '';
+        $period = self::condition($filters, ['fecha'=>'f.fecha','empresa_id'=>'f.razon'], $params);
+        $rows = $this->fetch("SELECT DATE_FORMAT(f.fecha,'%Y-%m') AS mes, NULLIF(cm.clave_moneda,'') AS moneda,
+                COUNT(*) AS facturas, ROUND(SUM(COALESCE(f.total_iva,0)),2) AS total
+            FROM facturas f JOIN clientes c ON c.id=f.nombre
+            LEFT JOIN catalogo_monedas cm ON cm.id=f.moneda
+            WHERE {$scope} AND {$match}{$active}{$period}
+                AND f.fecha >= '1000-01-01' AND TRIM(COALESCE(f.uuid,'')) <> ''
+                AND COALESCE(f.cancelado,0)=0 AND COALESCE(f.desactivado,0)=0
+                AND UPPER(TRIM(COALESCE(f.status,''))) NOT IN ('CANCELADO','CAPDEL')
+            GROUP BY mes, moneda ORDER BY mes, moneda", $params);
+
+        if ($byGroup) {
+            $params = [];
+            $memberScope = $access->conditions('c.empresa', 'c.id', $params);
+            $group = ChatAccess::bind($params, (int) $selection['id']);
+            $selection['carteras'] = (int) $this->fetch("SELECT COUNT(*) AS total FROM clientes c
+                WHERE {$memberScope} AND c.grupo={$group}{$active}", $params)[0]['total'];
+        }
+        $selection['tipo'] = $byGroup ? 'grupo' : 'cartera';
+        return ['filas'=>$rows,'hay_mas'=>false,'seleccion'=>$selection,
+            'periodo'=>array_intersect_key($filters, ['desde'=>true,'hasta'=>true]),
+            'solo_activas'=>(bool) ($filters['solo_activas'] ?? false)];
     }
 
     private function invoices(array $filters, ChatAccess $access, bool $pending = false): array
@@ -786,8 +860,20 @@ final class ChatQueries
     private function catalogs(array $filters, ChatAccess $access): array
     {
         $params = [];
-        $sql = ChatCatalogs::query($filters, $access, $params);
         $catalog = array_intersect_key($filters, ['catalogo'=>true,'configuracion'=>true]);
+        if ($filters['catalogo'] === 'carteras' && !empty($filters['contar']) && (isset($filters['grupo_id']) || isset($filters['grupo']))) {
+            $groups = $this->walletSelectionCandidates($filters, $access, true);
+            if ($groups === []) {
+                return $catalog + ['filas'=>[],'hay_mas'=>false,'mensaje'=>self::NOT_FOUND];
+            }
+            if (isset($groups[1]) && (!$groups[0]['exacta'] || $groups[1]['exacta'])) {
+                return $catalog + ['filas'=>[],'hay_mas'=>false,'grupos_candidatos'=>$groups,'mensaje'=>'El nombre del grupo es ambiguo.'];
+            }
+            $catalog['grupo_conteo'] = $groups[0];
+            $filters['grupo_id'] = (int) $groups[0]['id'];
+            unset($filters['grupo']);
+        }
+        $sql = ChatCatalogs::query($filters, $access, $params);
         if ($filters['contar'] ?? false) {
             return $this->countRows($sql, $params, $filters) + $catalog;
         }

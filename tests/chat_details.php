@@ -740,7 +740,7 @@ $check(str_contains($withdrawalChat,'Traspaso de salida · Movimiento #9303')
 $pdo->exec("INSERT INTO usuarios (id,tipo,cliente,empresa_asignada) VALUES (85,'supercapturista',0,24)");
 $pdo->exec("INSERT INTO pagos (id,nombre,monto,saldo_acreditable,empresa,banco,tipo_movimiento,fecha_banco)
     VALUES (99001,'102',80,80,'24','Banco QA','Deposito','2026-09-15')");
-$limitedTools = ['buscar_facturas','detalle_factura','consultar_estatus_sat','buscar_complementos','detalle_complemento',
+$limitedTools = ['facturacion_mensual','buscar_facturas','detalle_factura','consultar_estatus_sat','buscar_complementos','detalle_complemento',
     'consultar_pagos','detalle_movimiento','consultar_banco','consultar_stp','consultar_traspasos','pendientes_ppd'];
 foreach ([45 => 'capturista', 85 => 'supercapturista'] as $operator => $role) {
     $scoped = ChatAccess::load($pdo, $operator);
@@ -782,6 +782,59 @@ $check(!$limitedAdmin->allows('consultar_catalogos') && $limitedAdmin->allows('g
 $params = [];
 $check($staff->conditions('empresa','cartera',$params,false) === '1=1' && $params === [],
     'El administrador pleno no filtra por empresa, cartera o ausencia de empresa.');
+
+$pdo->exec("INSERT INTO grupo (id,nombre) VALUES (200,'Prueba Mensual'),(201,'Otro grupo mensual')");
+$pdo->exec("INSERT INTO clientes (id,nombre,activo,grupo)
+    VALUES (4101,'Prueba Mensual',1,200),(4102,'Prueba Mensual Secundaria',1,200),
+           (4103,'Prueba Mensual Inactiva',0,200),(4104,'Prueba Mensual Externa',1,201)");
+$pdo->exec("INSERT INTO catalogo_monedas VALUES (2,'USD')");
+$pdo->exec("INSERT INTO facturas (id,razon,nombre,fecha,total_iva,moneda,uuid,status,cancelado,desactivado)
+    VALUES (99401,23,4101,'2026-01-15',100.25,1,'QA-401','Vigente',0,0),
+           (99402,132,4101,'2026-03-15',30,2,'QA-402','Vigente',0,0),
+           (99403,24,4102,'2026-01-20',20.75,1,'QA-403','Vigente',0,0),
+           (99404,24,4103,'2026-01-20',50,1,'QA-404','Vigente',0,0),
+           (99405,24,4104,'2026-01-20',600,1,'QA-405','Vigente',0,0),
+           (99406,23,4101,'2026-01-15',700,1,'QA-406','Cancelado',1,0),
+           (99407,23,4101,'2026-01-15',800,1,NULL,'Borrador',0,0)");
+$monthly = $lookupAsk('suma mensualmente todo lo que ha facturado la cartera Prueba Mensual',44,$oldThread);
+$check(str_contains($monthly,'Cartera Prueba Mensual (#4101)')
+    && str_contains($monthly,'2026-01 · 100.25 MXN (1 factura)')
+    && str_contains($monthly,'2026-03 · 30.00 USD (1 factura)')
+    && !str_contains($monthly,'Saldo acreditable'),
+    'La coincidencia exacta usa sus facturas timbradas y separa los totales por moneda.');
+$check(str_contains($lookupAsk('esto de que mes es?',44,$oldThread),'de 2026-01 a 2026-03'),
+    'El chat conserva el periodo del desglose anterior.');
+$yearFollowUp = App\ChatCollection::request('quiero la facturacion y la suma de las 3 carteras de cada mes del año.',
+    [], 'facturacion_mensual', null, null, [], ['grupo_id'=>200,'filtros'=>['cliente_id'=>4101]]);
+$check($yearFollowUp['filtros']['desde'] === date('Y') . '-01-01'
+    && $yearFollowUp['filtros']['hasta'] === date('Y') . '-12-31', 'El seguimiento «del año» usa el año del sistema.');
+$groupMonthly = $lookupAsk('quiero la facturacion, no los saldos. y quiero la suma de las 3 carteras de cada mes de 2026.',44,$oldThread);
+$check(str_contains($groupMonthly,'Grupo Prueba Mensual (#200) · 3 carteras')
+    && str_contains($groupMonthly,'2026-01 · 171.00 MXN (3 facturas)')
+    && str_contains($groupMonthly,'2026-02 · 0 facturas'),
+    'La suma por grupo sigue la membresía, excluye nombres similares fuera del grupo y muestra meses sin facturas.');
+$onlyActive = $lookupAsk('solo las activas',44,$oldThread);
+$check(str_contains($onlyActive,'2 carteras activas') && str_contains($onlyActive,'2026-01 · 121.00 MXN (2 facturas)')
+    && str_contains($onlyActive,'2026-12 · 0 facturas'),
+    'El seguimiento conserva el grupo y el año y excluye las carteras inactivas.');
+$check($run('facturacion_mensual',['cliente_id'=>4101],$client)['filas'] === [],
+    'La facturación mensual respeta el alcance de cartera.');
+$check(str_contains($lookupAsk('¿Y cuántas carteras hay?',44,$oldThread),'carteras activas del grupo Prueba Mensual (#200): 2.')
+    && str_contains($lookupAsk('¿Cuántos clientes hay en ese grupo en total?',44,$oldThread),'carteras del grupo Prueba Mensual (#200): 3.')
+    && str_contains($lookupAsk('¿Cuántas carteras del grupo Prueba Mensual están inactivas?',44,$oldThread),'carteras inactivas del grupo Prueba Mensual (#200): 1.'),
+    'El conteo usa miembros del grupo, conserva el filtro activo cuando aplica y permite pedir el total explícito.');
+$check(str_contains($lookupAsk('Conteo de carteras/clientes del grupo mensual',44,$oldThread),'Encontré varios grupos')
+    && str_contains($lookupAsk('¿Cuántas carteras hay en el grupo #200?',42,$lookupChat),'no tiene permiso'),
+    'El conteo solicita precisión para grupos ambiguos y respeta los permisos de Catálogos.');
+$malformed = new App\ChatService($pdo, $chatRepository, $queries,
+    static fn (): array => ['content'=>'<｜｜DSML｜｜ calls>']);
+try {
+    $malformed->ask(44, $oldThread, bin2hex(random_bytes(16)), 'Necesito conocer otras opciones de consulta');
+    throw new RuntimeException('La respuesta interna debía rechazarse.');
+} catch (ChatException $error) {
+    $check($error->status === 502 && !str_contains($error->getMessage(), 'DSML'),
+        'Las llamadas incompletas del proveedor se traducen en un error legible.');
+}
 
 echo "chat_details: permisos, cruces fiscales y bancarios, totales y descargas verificados\n";
 

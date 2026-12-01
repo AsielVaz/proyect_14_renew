@@ -51,7 +51,7 @@ final class ChatService
             $collection = ChatCollection::request(
                 $text, $context['coleccion'] ?? [], $context['herramienta_reciente'] ?? null, $context['pregunta_stp'] ?? null,
                 isset($context['referencia']['factura_id']) ? (int) $context['referencia']['factura_id'] : null,
-                $context['referencia'] ?? []
+                $context['referencia'] ?? [], $context['facturacion_mensual'] ?? []
             );
             if ($collection === null && $access->allows('consultar_catalogos')) {
                 $name = null;
@@ -66,7 +66,9 @@ final class ChatService
                 }
             }
             unset($context['pregunta_stp']);
-            if (($collection['modo'] ?? null) === 'aclarar_retiros_cartera') {
+            if (($collection['modo'] ?? null) === 'aclarar_facturacion_mensual') {
+                $answer = $collection['mensaje'];
+            } elseif (($collection['modo'] ?? null) === 'aclarar_retiros_cartera') {
                 $answer = $access->allows('consultar_pagos') ? $collection['mensaje'] : 'Tu cuenta no tiene permiso para esta consulta.';
             } elseif (($collection['modo'] ?? null) === 'aclarar_creador_factura') {
                 $answer = $collection['mensaje'];
@@ -144,6 +146,7 @@ Para listar o enumerar, usa limite y pagina. Enumera cada registro en el mismo o
 Para una pregunta de cantidad («cuántas facturas», «cuántos pagos») usa contar=true en la herramienta correspondiente. Un conteo de 0 es válido.
 Cuando el usuario pide sumar importes usa totalizar=true y presenta cada moneda por separado. No sumes una página parcial.
 Un pago, un saldo PPD y el restante de un reporte son conceptos distintos. Conserva la etiqueta de la fuente.
+Para facturación por mes usa facturacion_mensual. Consulta facturas por la cartera exacta o la membresía real de un grupo. En un seguimiento aplica el filtro de carteras activas si se solicita.
 Para depósitos y retiros usa consultar_pagos o detalle_movimiento. Usa vista=asignados, sin-asignar o cartera según la consulta. Solo si preguntan por retiros de una cartera, usa tipo=retiro, vista=cartera y cliente_id o cliente. Esa consulta incluye retiros ordinarios, retiros STP y salidas de traspasos de pagos. Para el total de salida usa el valor absoluto del saldo acreditable negativo y conserva el desglose por tipo y moneda.
 Para traspasos entre carteras usa consultar_traspasos. Consulta el banco 99 y muestra cada movimiento con su ID y el saldo acreditable con signo. El origen lleva saldo negativo y el destino lleva saldo positivo. Si falta un lado, informa que no hay contrapartida verificable en el alcance.
 Para depósitos pendientes de conciliar, consulta movimientos con pendientes_documento=true. Movimiento sin documento (id_factura=2) queda fuera. Usa Conta14 para verificar documentación relacionada y Relación depósitos documentos con con_diferencia=true para los depósitos vinculados con diferencia. No combines sus cifras como si fueran el mismo conjunto.
@@ -191,6 +194,9 @@ TEXT;
                 if (!is_string($content) || trim($content) === '') {
                     break;
                 }
+                if (preg_match('/[<＜][^>\r\n]{0,32}DSML\h*[｜|]/iu', $content)) {
+                    throw new ChatException('El asistente devolvió una consulta incompleta. Puedes reintentar.', 502);
+                }
                 return $notFound && !$found
                     ? ChatQueries::NOT_FOUND
                     : mb_substr(trim(self::redact($content)), 0, 8000);
@@ -211,6 +217,9 @@ TEXT;
                 $result = $remaining-- > 0
                     ? $this->execute($call['function'], $current, $context, $messageId)
                     : ['error' => 'Se alcanzó el límite de consultas de este turno.'];
+                if (count($calls) === 1 && $call['function']['name'] === 'facturacion_mensual') {
+                    return ChatCollection::reply(['herramienta'=>'facturacion_mensual','modo'=>'facturacion_mensual'], $result);
+                }
                 if ($call['function']['name'] === 'consultar_correos' && !empty($result['detalle_destinatario'])) {
                     return ChatCollection::reply(['modo'=>'correo_factura','herramienta'=>'consultar_correos'], $result);
                 }
@@ -256,6 +265,7 @@ TEXT;
         $count = count($result['filas']);
         $this->repository->audit($message, $tool, $filters, 'completada', $result['totales']['registros'] ?? $count);
         $key = match ($tool) {
+            'facturacion_mensual' => null,
             'buscar_facturas', 'detalle_factura', 'pendientes_ppd' => 'factura_id',
             'consultar_pagos', 'detalle_movimiento' => 'pago_id',
             'buscar_complementos', 'detalle_complemento' => 'complemento_id',
@@ -270,6 +280,20 @@ TEXT;
             'generar_reporte' => 'reporte',
             'consultar_correos' => 'correo_log_id',
         };
+        if ($tool === 'consultar_catalogos' && isset($result['grupo_conteo'])) {
+            $context['referencia']['grupo_id'] = (int) $result['grupo_conteo']['id'];
+        }
+        if ($tool === 'facturacion_mensual' && isset($result['seleccion'])) {
+            $selection = $result['seleccion'];
+            $idKey = $selection['tipo'] === 'grupo' ? 'grupo_id' : 'cliente_id';
+            $months = array_column($result['filas'], 'mes');
+            $context['facturacion_mensual'] = [
+                'mes_desde'=>isset($filters['desde']) ? substr($filters['desde'],0,7) : ($months[0] ?? null),
+                'mes_hasta'=>isset($filters['hasta']) ? substr($filters['hasta'],0,7) : ($months === [] ? null : end($months)),
+                'filtros'=>[$idKey=>(int) $selection['id']] + array_diff_key($filters, array_flip(['cliente','grupo','cliente_id','grupo_id'])),
+                'grupo_id'=>isset($selection['grupo_id']) ? (int) $selection['grupo_id'] : null,
+            ];
+        }
         if (ChatQueries::isCollection($tool) && isset($result['pagina'])) {
             $context['coleccion'] = [
                 'herramienta' => $tool, 'filtros' => (array) $arguments, 'pagina' => $result['pagina'],

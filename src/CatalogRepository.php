@@ -15,15 +15,39 @@ final class CatalogRepository
     {
         $table = $this->identifier($catalog['table']);
         $columns = array_values(array_unique(array_merge(['id'], $catalog['list'])));
-        $select = implode(', ', array_map([$this, 'identifier'], $columns));
+        $joins = '';
+        $displayColumns = [];
+        foreach ($columns as $i => $column) {
+            $identifier = $this->identifier($column);
+            $field = $catalog['fields'][$column] ?? [];
+            $displayColumns[$column] = "entry.{$identifier}";
+            if (!empty($field['showRelatedNameInList'])) {
+                $relation = $field['relation'];
+                $alias = 'related_' . $i;
+                $relatedTable = $this->identifier($relation['table']);
+                $relatedId = $this->identifier($relation['value']);
+                $relatedName = $this->identifier($relation['display']);
+                $joins .= " LEFT JOIN {$relatedTable} {$alias} ON {$alias}.{$relatedId} = entry.{$identifier}";
+                $displayColumns[$column] = "{$alias}.{$relatedName}";
+            }
+        }
+        $select = [];
+        foreach ($displayColumns as $column => $expression) {
+            $select[] = $expression . ' AS ' . $this->identifier($column);
+        }
+        $select = implode(', ', $select);
         $searchable = array_values(array_filter($catalog['list'], static fn (string $field): bool => $field !== 'id'));
         $where = '';
         $params = [];
         if ($search !== '' && $searchable !== []) {
             $parts = [];
             foreach ($searchable as $i => $column) {
-                $parts[] = 'CAST(' . $this->identifier($column) . ' AS CHAR) LIKE :q' . $i;
+                $parts[] = 'CAST(' . $displayColumns[$column] . ' AS CHAR) LIKE :q' . $i;
                 $params['q' . $i] = '%' . $search . '%';
+                if (!empty($catalog['fields'][$column]['showRelatedNameInList'])) {
+                    $parts[] = 'CAST(entry.' . $this->identifier($column) . ' AS CHAR) LIKE :relatedId' . $i;
+                    $params['relatedId' . $i] = '%' . $search . '%';
+                }
             }
             $where = ' WHERE ' . implode(' OR ', $parts);
         }
@@ -32,7 +56,7 @@ final class CatalogRepository
         $offset = ($page - 1) * $perPage;
         $fetchLimit = $perPage + 1;
 
-        $query = $this->pdo->prepare("SELECT {$select} FROM {$table}{$where} ORDER BY id DESC LIMIT {$fetchLimit} OFFSET {$offset}");
+        $query = $this->pdo->prepare("SELECT {$select} FROM {$table} entry{$joins}{$where} ORDER BY entry.id DESC LIMIT {$fetchLimit} OFFSET {$offset}");
         $query->execute($params);
         $rows = $query->fetchAll();
         $hasNext = count($rows) > $perPage;

@@ -22,6 +22,7 @@ final class ChatCatalogs
     public static function request(string $text, array $reference): ?array
     {
         $text = preg_replace('/^((?:que|cuales son|muestra|dime|lista) )claves (?=(?:tiene|de|asociadas a)\b)/', '$1claves cortas ', $text) ?? $text;
+        $text = preg_replace('~\bcarteras(?:/| [oy] )clientes\b~', 'carteras', $text) ?? $text;
         $phone = self::phoneRequest($text, $reference);
         if ($phone !== null) {
             return $phone;
@@ -59,7 +60,7 @@ final class ChatCatalogs
             'formas'=>'formas? de pago', 'usuarios'=>'usuarios?', 'fondeadoras'=>'fondeadoras?',
             'cuentas-especiales'=>'cuentas? especiales?', 'contactos'=>'(?:contactos? (?:de banca|bancarios?)|beneficiarios?)',
         ];
-        $intent = '(?:cuant[oa]s?|que(?: es| significa)?|cual(?:es)?(?: es| son)?|lista|listame|enumera|muestra|muestrame|dime|dame|busca|consulta|cuenta|total de|datos (?:fiscales )?de)';
+        $intent = '(?:cuant[oa]s?|que(?: es| significa)?|cual(?:es)?(?: es| son)?|lista|listame|enumera|muestra|muestrame|dime|dame|busca|consulta|cuenta|contar|conteo de|total de|datos (?:fiscales )?de)';
         $prefix = "(?:({$intent}) )?(?:(?:todas? |todos? )?(?:la |el |los |las |un |una )?)?(?:(\d{1,3}) )?";
         foreach ($aliases as $catalog => $alias) {
             if (!preg_match("~^{$prefix}({$alias})(?: (.+))?$~", $text, $match)) {
@@ -67,11 +68,18 @@ final class ChatCatalogs
             }
             $tail = trim($match[4] ?? '');
             $filters = ['catalogo' => $catalog];
-            if (preg_match('/^(?:cuant[oa]|cuenta$|total de$)/', $match[1])) {
+            if (preg_match('/^(?:cuant[oa]|cuenta$|contar$|conteo de$|total de$)/', $match[1])) {
                 $filters['contar'] = true;
             }
             if (!empty($match[2])) {
                 $filters['limite'] = min(ChatQueries::MAX_LIMIT, max(1, (int) $match[2]));
+            }
+            if ($catalog === 'carteras' && !empty($filters['contar'])) {
+                $tail = preg_replace('/ en total$/', '', $tail) ?? $tail;
+                if (preg_match('/^(.*?)(?:^| )(?:estan|son) (activ[oa]s?|inactiv[oa]s?)$/', $tail, $status)) {
+                    $filters['estado'] = str_starts_with($status[2], 'in') ? 'inactivo' : 'activo';
+                    $tail = $status[1];
+                }
             }
             if (in_array($catalog, ['carteras', 'bancos'], true)
                 && preg_match('/^(?:estan )?(activ[oa]s?|inactiv[oa]s?)\b *(.*)$/', $tail, $status)) {
@@ -112,7 +120,7 @@ final class ChatCatalogs
                 } else {
                     $filters[$key] = $value;
                 }
-            } elseif ($tail !== '' && $tail !== 'en total') {
+            } elseif ($tail !== '' && !preg_match('/^en (?:total|(?:todo )?(?:el )?sistema)$/', $tail)) {
                 if (preg_match('/^(?:id |#)([1-9][0-9]{0,9})$/', $tail, $id)) {
                     $filters['id'] = (int) $id[1];
                 } elseif (preg_match('/^rfc\s*[: ]\s*(.+)$/', $tail, $rfc)) {
@@ -275,8 +283,14 @@ final class ChatCatalogs
         if (!empty($filters['panel'])) {
             $type .= ' visibles en el panel principal';
         }
+        if (isset($result['grupos_candidatos'])) {
+            $names = array_map(static fn (array $group): string => $group['nombre'] . ' (#' . $group['id'] . ')', $result['grupos_candidatos']);
+            return "Encontré varios grupos. Indica el ID del grupo que quieres contar.\n" . implode("\n", $names);
+        }
         if ($summary === null && isset($result['totales'])) {
-            return 'Total de ' . $type . ' en tu alcance: ' . number_format($result['totales']['registros']) . '.';
+            $group = $result['grupo_conteo'] ?? null;
+            $subject = $group === null ? ' en tu alcance' : ' del grupo ' . $group['nombre'] . ' (#' . $group['id'] . ')';
+            return 'Total de ' . $type . $subject . ': ' . number_format($result['totales']['registros']) . '.';
         }
         if ($result['filas'] === []) {
             return $request['modo'] === 'pagina' ? 'No hay más ' . $type . ' en ese listado.' : ChatQueries::NOT_FOUND;

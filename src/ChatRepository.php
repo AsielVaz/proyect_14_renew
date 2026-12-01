@@ -141,7 +141,7 @@ final class ChatRepository
         $query = $this->pdo->prepare('INSERT INTO s14_chat_consultas
             (mensaje_id, herramienta, filtros_json, estado, cantidad_resultados) VALUES (?, ?, ?, ?, ?)');
         // Los nombres y folios pueden contener datos sensibles escritos en lenguaje libre.
-        $safeFilters = array_intersect_key($filters, array_flip(['id', 'factura_id', 'pago_id', 'empresa_id', 'clave_corta_id', 'desde', 'hasta', 'reporte', 'tipo', 'tipo_correo', 'vista', 'cliente_id', 'pendientes_documento', 'con_diferencia', 'estado_stp', 'resumir_estados', 'solo_problemas', 'contar', 'totalizar', 'limite', 'pagina', 'orden']));
+        $safeFilters = array_intersect_key($filters, array_flip(['id', 'factura_id', 'pago_id', 'empresa_id', 'clave_corta_id', 'desde', 'hasta', 'reporte', 'tipo', 'tipo_correo', 'vista', 'cliente_id', 'grupo_id', 'solo_activas', 'pendientes_documento', 'con_diferencia', 'estado_stp', 'resumir_estados', 'solo_problemas', 'contar', 'totalizar', 'limite', 'pagina', 'orden']));
         $query->execute([$message, $tool, self::json((object) $safeFilters), $status, $count]);
     }
 
