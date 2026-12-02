@@ -2126,11 +2126,6 @@ $passkeys = $securityModule ? passkey_repository()->publicCredentialsForUser(cur
         $requestedMovementPerPage = strtolower(trim((string) ($_GET['per_page'] ?? '25')));
         $movementPerPageValue = '25';
         $movementPerPage = 25;
-        $movementDocumentFilterLabels = [
-            'internal' => 'Interno',
-            'document' => 'Con documento',
-            'none' => 'Sin documento',
-        ];
         $movementTypeFilterLabels = [
             '' => 'Todos',
             'deposit' => 'Depósitos',
@@ -2143,7 +2138,7 @@ $passkeys = $securityModule ? passkey_repository()->publicCredentialsForUser(cur
         $movementDocumentFilters = $movementKey === 'asignados'
             ? array_values(array_unique(array_intersect(
                 array_map('strval', $requestedDocumentFilters),
-                array_keys($movementDocumentFilterLabels)
+                ['internal', 'document', 'none']
             )))
             : [];
         if (in_array('document', $movementDocumentFilters, true)
@@ -2339,7 +2334,7 @@ $passkeys = $securityModule ? passkey_repository()->publicCredentialsForUser(cur
                     <?php if ($movementClient): ?><input type="hidden" name="client" value="<?= e($movementClient['id']) ?>"><?php endif; ?>
                     <?php if ($movementKey === 'asignados'): ?><label class="movement-query-filter"><span>Buscar movimientos</span><input type="search" name="q" value="<?= e($movementSearch) ?>" placeholder="Descripción, detalle, monto…"<?= $movementHasVisibleSearch ? ' autocomplete="off" aria-describedby="visibleMovementSearchStatus" data-visible-movement-input' : '' ?>></label><?php else: ?><input type="search" name="q" value="<?= e($movementSearch) ?>" placeholder="Buscar por descripción, detalle, monto…"<?= $movementHasVisibleSearch ? ' autocomplete="off" aria-describedby="visibleMovementSearchStatus" data-visible-movement-input' : '' ?>><?php endif; ?>
                     <?php if ($movementSupportsDateRange): ?>
-                        <fieldset class="movement-date-type">
+                        <fieldset class="movement-segment-filter">
                             <legend>Filtrar rango por</legend>
                             <div>
                                 <label><input type="radio" name="date_type" value="bank" <?= $movementDateType === 'bank' ? 'checked' : '' ?>><span>Fecha de banco</span></label>
@@ -2372,7 +2367,24 @@ $passkeys = $securityModule ? passkey_repository()->publicCredentialsForUser(cur
                             </details>
                         </div>
                     <?php endif; ?>
-                    <?php if ($movementKey === 'asignados'): ?><fieldset class="movement-document-filters"><legend>Tipo de relación</legend><div><?php foreach ($movementDocumentFilterLabels as $filterValue => $filterLabel): ?><?php $isDocumentSwitch = in_array($filterValue, ['document', 'none'], true); ?><label<?= $isDocumentSwitch ? ' class="is-switch"' : '' ?>><input type="checkbox" name="doc_filter[]" value="<?= e($filterValue) ?>" <?= in_array($filterValue, $movementDocumentFilters, true) ? 'checked' : '' ?><?= $isDocumentSwitch ? ' role="switch" data-document-switch' . ($movementTypeFilter === 'withdrawal' ? ' disabled aria-disabled="true"' : '') : '' ?>><?php if ($isDocumentSwitch): ?><span class="switch-track" aria-hidden="true"></span><?php endif; ?><span><?= e($filterLabel) ?></span></label><?php endforeach; ?></div><small>Con documento y Sin documento son excluyentes, aplican solo a depósitos y se desactivan al seleccionar Retiros.</small></fieldset><?php endif; ?>
+                    <?php if ($movementKey === 'asignados'): ?>
+                        <fieldset class="movement-document-filters">
+                            <legend>Tipo de relación</legend>
+                            <div><label><input type="checkbox" name="doc_filter[]" value="internal" <?= in_array('internal', $movementDocumentFilters, true) ? 'checked' : '' ?>><span>Interno</span></label></div>
+                        </fieldset>
+                        <fieldset class="movement-segment-filter">
+                            <legend>Documento</legend>
+                            <div class="movement-document-segments">
+                                <?php foreach (['' => 'Todos', 'document' => 'Con documento', 'none' => 'Sin documento'] as $filterValue => $filterLabel): ?>
+                                    <?php $filterSelected = $filterValue === '' ? !$movementDocumentFilterForcesDeposits : in_array($filterValue, $movementDocumentFilters, true); ?>
+                                    <label>
+                                        <input type="radio" name="doc_filter[]" data-document-filter value="<?= e($filterValue) ?>" <?= $filterSelected ? 'checked' : '' ?><?= $filterValue !== '' && $movementTypeFilter === 'withdrawal' ? ' disabled' : '' ?>>
+                                        <span><?= e($filterLabel) ?></span>
+                                    </label>
+                                <?php endforeach; ?>
+                            </div>
+                        </fieldset>
+                    <?php endif; ?>
                     <?php if ($movementSupportsFullPagination): ?><label class="movement-page-size"><span>Registros</span><select name="per_page"><option value="25" <?= $movementPerPageValue === '25' ? 'selected' : '' ?>>25</option><option value="50" <?= $movementPerPageValue === '50' ? 'selected' : '' ?>>50</option><option value="100" <?= $movementPerPageValue === '100' ? 'selected' : '' ?>>100</option><?php if ($movementHasAppliedFilter): ?><option value="all" <?= $movementPerPageValue === 'all' ? 'selected' : '' ?>>Todos</option><?php endif; ?></select></label><?php endif; ?>
                     <?php if (!$movementListsAll): ?><button class="button<?= $movementKey === 'asignados' ? ' movement-filter-submit' : '' ?>" type="submit">Buscar</button><?php endif; ?>
                     <?php if ($movementKey === 'cartera' && ($movementSearch !== '' || $movementFrom !== '' || $movementTo !== '' || $movementDateType !== 'bank')): ?><a class="button subtle" href="?<?= e(http_build_query(['movement'=>'cartera','client'=>$movementClient['id'] ?? null])) ?>">Limpiar</a><?php endif; ?>
@@ -5806,29 +5818,23 @@ $passkeys = $securityModule ? passkey_repository()->publicCredentialsForUser(cur
     }
 
     const movementTypeFilter = document.querySelector('[data-movement-type-filter]');
-    const documentSwitches = Array.from(document.querySelectorAll('[data-document-switch]'));
+    const documentFilters = document.querySelectorAll('[data-document-filter]');
     const syncDocumentFiltersWithMovementType = () => {
         const withdrawalsSelected = movementTypeFilter?.value === 'withdrawal';
-        documentSwitches.forEach((documentSwitch) => {
-            if (withdrawalsSelected) documentSwitch.checked = false;
-            documentSwitch.disabled = withdrawalsSelected;
-            documentSwitch.setAttribute('aria-disabled', String(withdrawalsSelected));
+        documentFilters.forEach((input) => {
+            if (input.value === '') {
+                if (withdrawalsSelected) input.checked = true;
+            } else {
+                input.disabled = withdrawalsSelected;
+            }
         });
     };
     movementTypeFilter?.addEventListener('change', syncDocumentFiltersWithMovementType);
 
-    documentSwitches.forEach((input) => {
+    documentFilters.forEach((input) => {
         input.addEventListener('change', () => {
-            const group = input.closest('.movement-document-filters');
-            if (input.checked) {
-                group?.querySelectorAll('[data-document-switch]').forEach((other) => {
-                    if (other !== input) other.checked = false;
-                });
-            }
-            const hasDocumentFilter = Array.from(group?.querySelectorAll('[data-document-switch]') || [])
-                .some((documentSwitch) => documentSwitch.checked);
-            if (movementTypeFilter) {
-                if (hasDocumentFilter) movementTypeFilter.value = 'deposit';
+            if (movementTypeFilter && input.checked && input.value !== '') {
+                movementTypeFilter.value = 'deposit';
             }
             syncDocumentFiltersWithMovementType();
         });
