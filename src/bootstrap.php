@@ -159,6 +159,12 @@ function app_url(string $path = ''): string
     return $base . '/' . ltrim($path, '/');
 }
 
+function versioned_asset(string $path): string
+{
+    $file = APP_ROOT . '/' . $path;
+    return is_file($file) ? $path . '?v=' . filemtime($file) : $path;
+}
+
 function company_asset_url(?string $path): string
 {
     $path = trim((string) $path);

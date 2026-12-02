@@ -9,7 +9,7 @@
     <link rel="apple-touch-icon" sizes="180x180" href="assets/apple-touch-icon.png?v=20261119">
     <title>Acceso · Sistema 14</title>
     <link rel="stylesheet" href="assets/theme.css">
-    <link rel="stylesheet" href="assets/app.css">
+    <link rel="stylesheet" href="<?= e(versioned_asset('assets/app.css')) ?>">
 </head>
 <body class="login-page">
 <main class="login-shell">
