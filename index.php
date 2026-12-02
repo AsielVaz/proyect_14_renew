@@ -30,6 +30,16 @@ if (isset($_GET['webauthn'])) {
     handle_webauthn_endpoint((string) $_GET['webauthn']);
 }
 
+if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['action'] ?? '') === 'daily_login_message_dismiss') {
+    try {
+        verify_csrf();
+        auth_dismiss_daily_login_message();
+    } catch (RuntimeException $exception) {
+        flash('error', $exception->getMessage());
+    }
+    redirect($_GET === [] ? './' : '?' . http_build_query($_GET));
+}
+
 $clientPortal = client_portal_access();
 if ($clientPortal !== null) {
     if ($_GET === [] && $_SERVER['REQUEST_METHOD'] === 'GET') {
@@ -3125,6 +3135,8 @@ $passkeys = $securityModule ? passkey_repository()->publicCredentialsForUser(cur
         </section>
     <?php endif; ?>
 </main>
+
+<?php require __DIR__ . '/views/daily-login-message.php'; ?>
 
 <?php if ($clientPortal === null) require __DIR__ . '/views/chat.php'; ?>
 

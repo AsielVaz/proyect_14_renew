@@ -230,6 +230,7 @@ function auth_forget_identity(): void
         $_SESSION['tipo_usuario'],
         $_SESSION['id_cliente_14'],
         $_SESSION['nombre'],
+        $_SESSION['daily_login_message'],
         $_SESSION['webauthn_challenges']
     );
 }
@@ -335,6 +336,11 @@ function auth_establish_session(array $user, string $method): string
     $_SESSION['id_cliente_14'] = (int) ($user['cliente'] ?? 0);
     $_SESSION['nombre'] = (string) ($user['nombre'] ?? '');
     unset($_SESSION['auth_pending'], $_SESSION['csrf_token']);
+    $dailyMessage = trim(env_value('MENSAJE_DIARIO', ''));
+    unset($_SESSION['daily_login_message']);
+    if ($dailyMessage !== '') {
+        $_SESSION['daily_login_message'] = ['text' => $dailyMessage, 'seen' => false];
+    }
     auth_write_idle_marker($now);
 
     auth_log_event('login_success', 'Correcto', 'Inicio de sesión completado correctamente.', [
@@ -346,6 +352,31 @@ function auth_establish_session(array $user, string $method): string
     $returnTo = (string) ($_SESSION['auth_return_to'] ?? '');
     unset($_SESSION['auth_return_to']);
     return str_starts_with($returnTo, '?') ? app_url($returnTo) : app_url('/');
+}
+
+function auth_daily_login_message(): ?array
+{
+    $notice = $_SESSION['daily_login_message'] ?? null;
+    if ($notice === null || $notice['seen']) {
+        return null;
+    }
+
+    $now = microtime(true);
+    $notice['close_after'] ??= $now + 10;
+    $_SESSION['daily_login_message'] = $notice;
+    return ['text' => $notice['text'], 'seconds' => max(0, (int) ceil($notice['close_after'] - $now))];
+}
+
+function auth_dismiss_daily_login_message(): void
+{
+    $notice = $_SESSION['daily_login_message'] ?? null;
+    if ($notice === null || $notice['seen']) {
+        return;
+    }
+    if (!isset($notice['close_after']) || microtime(true) < $notice['close_after']) {
+        throw new RuntimeException('Espera a que termine la cuenta regresiva para cerrar el aviso.');
+    }
+    $_SESSION['daily_login_message'] = ['seen' => true];
 }
 
 function auth_complete(array $user, string $method = 'password'): never

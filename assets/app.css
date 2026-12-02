@@ -4445,7 +4445,8 @@ tbody tr:hover {
     transform: translateY(0) scale(1);
 }
 
-.manual-capture-success {
+.manual-capture-success,
+.daily-login-message {
     position: static;
     width: min(470px, calc(100% - 32px));
     max-height: calc(100vh - 32px);
@@ -4455,22 +4456,50 @@ tbody tr:hover {
     transform: none;
 }
 
-.manual-capture-success:not([open]) {
+.manual-capture-success:not([open]),
+.daily-login-message:not([open]) {
     display: none;
 }
 
-.manual-capture-success:modal {
+.manual-capture-success:modal,
+.daily-login-message:modal {
     position: fixed;
     inset: 0;
     margin: auto;
 }
 
-.manual-capture-success::backdrop {
+.manual-capture-success::backdrop,
+.daily-login-message::backdrop {
     background: var(--glass-overlay);
 }
 
 .manual-capture-success .glass-modal-actions {
     flex-wrap: wrap;
+}
+
+.daily-login-message {
+    overflow: auto;
+}
+
+.daily-login-message-text {
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+}
+
+.daily-login-message .glass-modal-actions {
+    align-items: center;
+    flex-wrap: wrap;
+}
+
+.daily-login-message [role="timer"] {
+    margin-inline-end: auto;
+    color: var(--color-muted);
+    font-variant-numeric: tabular-nums;
+}
+
+.daily-login-message button:disabled {
+    opacity: 0.55;
+    cursor: not-allowed;
 }
 
 .glass-modal.has-commission-preview {
