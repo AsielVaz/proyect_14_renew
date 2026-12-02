@@ -135,7 +135,11 @@ final class MovementRepository
             $conditions[] = $dateColumn . ' < DATE_ADD(:date_to, INTERVAL 1 DAY)';
             $params['date_to'] = $dateTo;
         }
-        if ($search !== '') {
+        if ($view === 'asignados' && preg_match('/^"([^"]+)"$/D', $search, $quoted)
+            && ($clientSearch = trim($quoted[1])) !== '') {
+            $conditions[] = "cliente LIKE :client_search ESCAPE '!'";
+            $params['client_search'] = '%' . strtr($clientSearch, ['!' => '!!', '%' => '!%', '_' => '!_']) . '%';
+        } elseif ($search !== '') {
             $searchColumns = implode(', ', array_map([$this, 'identifier'], $searchableColumns));
             $textSearch = "CONCAT_WS(' ', {$searchColumns}) LIKE :search";
             $amount = self::moneySearchValue($search);

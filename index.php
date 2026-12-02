@@ -2332,7 +2332,7 @@ $passkeys = $securityModule ? passkey_repository()->publicCredentialsForUser(cur
                 <form method="get" class="search<?= $movementKey === 'asignados' ? ' movement-filter-toolbar' : '' ?>"<?= $movementHasVisibleSearch ? ' data-visible-movement-search' : '' ?><?= $movementListsAll ? ' data-local-movement-search' : '' ?>>
                     <input type="hidden" name="movement" value="<?= e($movementKey) ?>">
                     <?php if ($movementClient): ?><input type="hidden" name="client" value="<?= e($movementClient['id']) ?>"><?php endif; ?>
-                    <?php if ($movementKey === 'asignados'): ?><label class="movement-query-filter"><span>Buscar movimientos</span><input type="search" name="q" value="<?= e($movementSearch) ?>" placeholder="Descripción, detalle, monto…"<?= $movementHasVisibleSearch ? ' autocomplete="off" aria-describedby="visibleMovementSearchStatus" data-visible-movement-input' : '' ?>></label><?php else: ?><input type="search" name="q" value="<?= e($movementSearch) ?>" placeholder="Buscar por descripción, detalle, monto…"<?= $movementHasVisibleSearch ? ' autocomplete="off" aria-describedby="visibleMovementSearchStatus" data-visible-movement-input' : '' ?>><?php endif; ?>
+                    <?php if ($movementKey === 'asignados'): ?><label class="movement-query-filter"><span>Buscar movimientos</span><input type="search" name="q" value="<?= e($movementSearch) ?>" placeholder="Descripción, detalle, monto…" title="Usa comillas dobles para buscar solo por nombre del cliente."<?= $movementHasVisibleSearch ? ' autocomplete="off" aria-describedby="visibleMovementSearchStatus" data-visible-movement-input data-client-quoted-search' : '' ?>></label><?php else: ?><input type="search" name="q" value="<?= e($movementSearch) ?>" placeholder="Buscar por descripción, detalle, monto…"<?= $movementHasVisibleSearch ? ' autocomplete="off" aria-describedby="visibleMovementSearchStatus" data-visible-movement-input' : '' ?>><?php endif; ?>
                     <?php if ($movementSupportsDateRange): ?>
                         <fieldset class="movement-segment-filter">
                             <legend>Filtrar rango por</legend>
@@ -2509,7 +2509,7 @@ $passkeys = $securityModule ? passkey_repository()->publicCredentialsForUser(cur
                             $visibleMovementSearchText = implode(' ', $visibleMovementSearchValues);
                         }
                         ?>
-                        <tr<?= $hasMovementContextMenu ? ' data-record-row' : '' ?><?= $movementAction === 'assign' ? ' data-assignment-row' : '' ?><?= $movementHasVisibleSearch ? ' data-visible-search-row data-visible-search-text="' . e($visibleMovementSearchText) . '"' : '' ?>>
+                        <tr<?= $hasMovementContextMenu ? ' data-record-row' : '' ?><?= $movementAction === 'assign' ? ' data-assignment-row' : '' ?><?= $movementHasVisibleSearch ? ' data-visible-search-row data-visible-search-text="' . e($visibleMovementSearchText) . '"' : '' ?><?= $movementKey === 'asignados' ? ' data-visible-client-name="' . e($row['cliente'] ?? '') . '"' : '' ?>>
                             <?php foreach ($movement['columns'] as $columnKey => $column): ?>
                                 <?php
                                 $columnConfig = is_array($column) ? $column : [];
@@ -3685,6 +3685,7 @@ $passkeys = $securityModule ? passkey_repository()->publicCredentialsForUser(cur
     const visibleMovementBody = document.querySelector('[data-visible-movement-body]');
     if (visibleMovementSearch && visibleMovementInput && visibleMovementBody) {
         const localOnly = visibleMovementSearch.hasAttribute('data-local-movement-search');
+        const supportsQuotedClientSearch = visibleMovementInput.hasAttribute('data-client-quoted-search');
         const visibleMovementRows = Array.from(visibleMovementBody.querySelectorAll('[data-visible-search-row]'));
         const visibleMovementEmpty = visibleMovementBody.querySelector('[data-visible-search-empty]');
         const discardTimers = new Map();
@@ -3696,6 +3697,9 @@ $passkeys = $securityModule ? passkey_repository()->publicCredentialsForUser(cur
             .trim();
         visibleMovementRows.forEach((row) => {
             row.dataset.normalizedVisibleSearch = normalizeVisibleSearch(row.dataset.visibleSearchText);
+            if (supportsQuotedClientSearch) {
+                row.dataset.normalizedVisibleClient = normalizeVisibleSearch(row.dataset.visibleClientName);
+            }
         });
 
         const showVisibleMovementRow = (row) => {
@@ -3723,11 +3727,14 @@ $passkeys = $securityModule ? passkey_repository()->publicCredentialsForUser(cur
         };
         const filterVisibleMovements = () => {
             const query = normalizeVisibleSearch(visibleMovementInput.value);
+            const clientQuery = supportsQuotedClientSearch ? (/^"([^"]+)"$/.exec(query)?.[1].trim() ?? '') : '';
             const terms = query.split(' ').filter(Boolean);
             let matches = 0;
             visibleMovementRows.forEach((row) => {
                 const searchable = row.dataset.normalizedVisibleSearch || '';
-                const matchesRow = terms.length === 0 || terms.every((term) => searchable.includes(term));
+                const matchesRow = clientQuery
+                    ? row.dataset.normalizedVisibleClient.includes(clientQuery)
+                    : terms.length === 0 || terms.every((term) => searchable.includes(term));
                 if (matchesRow) {
                     matches += 1;
                     showVisibleMovementRow(row);
