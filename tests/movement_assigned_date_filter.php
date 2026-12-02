@@ -23,16 +23,17 @@ $pdo->exec('CREATE TEMPORARY TABLE bancos (id INT PRIMARY KEY, nombre_corto VARC
 $pdo->exec('CREATE TEMPORARY TABLE empresas (id INT PRIMARY KEY, razon VARCHAR(180))');
 $pdo->exec('CREATE TEMPORARY TABLE clientes (id INT PRIMARY KEY, nombre VARCHAR(180))');
 $pdo->exec('CREATE TEMPORARY TABLE usuarios (id INT PRIMARY KEY, nombre VARCHAR(180))');
+$pdo->exec('CREATE TEMPORARY TABLE claves_cortas (id_cliente INT, documentos_vivos INT)');
 
 $pdo->exec("INSERT INTO empresas VALUES (4, 'Empresa de prueba')");
 $pdo->exec("INSERT INTO clientes VALUES (74, 'Cartera de prueba')");
 $pdo->exec("INSERT INTO usuarios VALUES (1, 'Administrador')");
 $pdo->exec("INSERT INTO pagos
     (id, nombre, status, id_factura, empresa, banco, monto, saldo_acreditable,
-     tipo_movimiento, fecha_asignacion, usuario_asigna_fac)
+     tipo_movimiento, fecha_banco, fecha_asignacion, usuario_asigna_fac)
     VALUES
-    (501, '74', 'asignado', 0, 4, 'BBVA', 100, 100, 'Deposito', '2026-11-10 09:30:00', 1),
-    (502, '74', 'asignado', 0, 4, 'BBVA', 200, 200, 'Deposito', '2026-11-20 18:45:00', 1)");
+    (501, '74', 'asignado', 0, 4, 'BBVA', 100, 100, 'Deposito', '2026-11-30', '2026-11-10 09:30:00', 1),
+    (502, '74', 'asignado', 0, 4, 'BBVA', 200, 200, 'Deposito', '2026-11-14', '2026-11-20 18:45:00', 1)");
 
 $result = $repository->page(
     'asignados',
@@ -52,4 +53,17 @@ if ((int) ($result['total'] ?? 0) !== 1 || (int) ($result['rows'][0]['id'] ?? 0)
     throw new RuntimeException('El rango no filtró Movimientos asignados por fecha de asignación.');
 }
 
-echo "1 comprobación del rango de fecha de asignación superada.\n";
+$bankResult = $repository->page(
+    'asignados',
+    Movements::get('asignados'),
+    '',
+    1,
+    dateFrom: '2026-11-15',
+    dateTo: '2026-11-30',
+    dateType: 'bank',
+);
+if ((int) $bankResult['total'] !== 1 || (int) $bankResult['rows'][0]['id'] !== 501) {
+    throw new RuntimeException('El rango debe filtrar por fecha de banco e incluir el último día.');
+}
+
+echo "Rangos de fecha de asignación y de banco verificados.\n";

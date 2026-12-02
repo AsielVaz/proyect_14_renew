@@ -17,6 +17,7 @@ $documentReturnFields = [
     'return_movement_type' => $movementTypeFilter,
     'return_from' => $movementFrom,
     'return_to' => $movementTo,
+    'return_date_type' => $movementDateType,
     'return_per_page' => $movementPerPageValue,
 ];
 ?>

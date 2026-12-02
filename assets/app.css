@@ -1276,6 +1276,7 @@ textarea:focus {
 }
 
 .movement-filter-toolbar .movement-document-filters legend,
+.movement-filter-toolbar .movement-date-type legend,
 .movement-filter-toolbar .movement-type-filter > span,
 .movement-filter-toolbar .movement-page-size > span {
     margin-bottom: 0;

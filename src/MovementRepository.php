@@ -75,7 +75,7 @@ final class MovementRepository
         $supportsDateRange = in_array($view, ['cartera', 'asignados'], true);
         $dateFrom = $supportsDateRange ? self::dateFilterValue($dateFrom) : '';
         $dateTo = $supportsDateRange ? self::dateFilterValue($dateTo) : '';
-        $dateType = $view === 'cartera' && in_array($dateType, ['bank', 'assigned'], true)
+        $dateType = $supportsDateRange && in_array($dateType, ['bank', 'assigned'], true)
             ? $dateType
             : 'assigned';
         $dateColumn = $dateType === 'bank' ? 'fecha_banco' : 'fecha_asignacion';

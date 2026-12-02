@@ -1022,7 +1022,8 @@ try {
                     ? (string) ($_POST['return_per_page'] ?? '25')
                     : '25';
                 $returnQuery = mb_substr(trim((string) ($_POST['return_q'] ?? '')), 0, 160);
-                if ($returnPerPage === 'all' && $returnQuery === '' && $returnDocumentFilters === [] && $returnMovementType === '') {
+                if ($returnPerPage === 'all' && $returnQuery === '' && $returnDocumentFilters === []
+                    && $returnMovementType === '' && $returnFrom === '' && $returnTo === '') {
                     $returnPerPage = '25';
                 }
                 $returnParams = [
@@ -1033,6 +1034,7 @@ try {
                     'movement_type' => $returnMovementType ?: null,
                     'from' => $returnFrom ?: null,
                     'to' => $returnTo ?: null,
+                    'date_type' => ($_POST['return_date_type'] ?? '') === 'bank' ? 'bank' : 'assigned',
                     'per_page' => $returnPerPage,
                     'page' => max(1, (int) ($_POST['return_page'] ?? 1)),
                 ];
@@ -2113,13 +2115,14 @@ $passkeys = $securityModule ? passkey_repository()->publicCredentialsForUser(cur
         <?php
         $movementPage = max(1, (int) ($_GET['page'] ?? 1));
         $movementSearch = trim((string) ($_GET['q'] ?? ''));
-        [$movementFrom, $movementTo] = in_array($movementKey, ['cartera', 'asignados'], true)
+        $movementSupportsDateRange = in_array($movementKey, ['cartera', 'asignados'], true);
+        [$movementFrom, $movementTo] = $movementSupportsDateRange
             ? filter_date_range($_GET['from'] ?? '', $_GET['to'] ?? '')
             : ['', ''];
-        $movementDateType = $movementKey === 'cartera'
-            && (string) ($_GET['date_type'] ?? 'bank') === 'assigned'
-                ? 'assigned'
-                : 'bank';
+        $requestedDateType = $_GET['date_type'] ?? '';
+        $movementDateType = $movementSupportsDateRange && in_array($requestedDateType, ['bank', 'assigned'], true)
+            ? $requestedDateType
+            : ($movementKey === 'cartera' ? 'bank' : 'assigned');
         $requestedMovementPerPage = strtolower(trim((string) ($_GET['per_page'] ?? '25')));
         $movementPerPageValue = '25';
         $movementPerPage = 25;
@@ -2241,7 +2244,7 @@ $passkeys = $securityModule ? passkey_repository()->publicCredentialsForUser(cur
             'company_exclude' => $movementExcludedCompanies ?: null,
             'from' => $movementFrom ?: null,
             'to' => $movementTo ?: null,
-            'date_type' => $movementKey === 'cartera' ? $movementDateType : null,
+            'date_type' => $movementSupportsDateRange ? $movementDateType : null,
             'per_page' => $movementSupportsFullPagination ? $movementPerPageValue : null,
         ];
         $movementReturnUrl = '?' . http_build_query(array_filter(
@@ -2335,8 +2338,17 @@ $passkeys = $securityModule ? passkey_repository()->publicCredentialsForUser(cur
                     <input type="hidden" name="movement" value="<?= e($movementKey) ?>">
                     <?php if ($movementClient): ?><input type="hidden" name="client" value="<?= e($movementClient['id']) ?>"><?php endif; ?>
                     <?php if ($movementKey === 'asignados'): ?><label class="movement-query-filter"><span>Buscar movimientos</span><input type="search" name="q" value="<?= e($movementSearch) ?>" placeholder="Descripción, detalle, monto…"<?= $movementHasVisibleSearch ? ' autocomplete="off" aria-describedby="visibleMovementSearchStatus" data-visible-movement-input' : '' ?>></label><?php else: ?><input type="search" name="q" value="<?= e($movementSearch) ?>" placeholder="Buscar por descripción, detalle, monto…"<?= $movementHasVisibleSearch ? ' autocomplete="off" aria-describedby="visibleMovementSearchStatus" data-visible-movement-input' : '' ?>><?php endif; ?>
-                    <?php if ($movementKey === 'cartera'): ?><fieldset class="movement-date-type"><legend>Filtrar rango por</legend><div><label><input type="radio" name="date_type" value="bank" <?= $movementDateType === 'bank' ? 'checked' : '' ?>><span>Fecha de banco</span></label><label><input type="radio" name="date_type" value="assigned" <?= $movementDateType === 'assigned' ? 'checked' : '' ?>><span>Fecha de asignación</span></label></div></fieldset><label class="movement-date-filter"><span>Desde</span><input type="date" name="from" value="<?= e($movementFrom) ?>"></label><label class="movement-date-filter"><span>Hasta</span><input type="date" name="to" value="<?= e($movementTo) ?>"></label><?php endif; ?>
-                    <?php if ($movementKey === 'asignados'): ?><label class="movement-date-filter"><span>Fecha inicio</span><input type="date" name="from" value="<?= e($movementFrom) ?>" aria-label="Fecha de asignación inicial"></label><label class="movement-date-filter"><span>Fecha fin</span><input type="date" name="to" value="<?= e($movementTo) ?>" aria-label="Fecha de asignación final"></label><?php endif; ?>
+                    <?php if ($movementSupportsDateRange): ?>
+                        <fieldset class="movement-date-type">
+                            <legend>Filtrar rango por</legend>
+                            <div>
+                                <label><input type="radio" name="date_type" value="bank" <?= $movementDateType === 'bank' ? 'checked' : '' ?>><span>Fecha de banco</span></label>
+                                <label><input type="radio" name="date_type" value="assigned" <?= $movementDateType === 'assigned' ? 'checked' : '' ?>><span>Fecha de asignación</span></label>
+                            </div>
+                        </fieldset>
+                        <label class="movement-date-filter"><span><?= $movementKey === 'asignados' ? 'Fecha inicio' : 'Desde' ?></span><input type="date" name="from" value="<?= e($movementFrom) ?>"></label>
+                        <label class="movement-date-filter"><span><?= $movementKey === 'asignados' ? 'Fecha fin' : 'Hasta' ?></span><input type="date" name="to" value="<?= e($movementTo) ?>"></label>
+                    <?php endif; ?>
                     <?php if ($movementKey === 'asignados'): ?><label class="movement-type-filter"><span>Tipo de movimiento</span><select name="movement_type" data-movement-type-filter><?php foreach ($movementTypeFilterLabels as $filterValue => $filterLabel): ?><option value="<?= e($filterValue) ?>" <?= $movementTypeFilter === $filterValue ? 'selected' : '' ?>><?= e($filterLabel) ?></option><?php endforeach; ?></select></label><?php endif; ?>
                     <?php if ($movementKey === 'asignados' && $movementCompanies !== []): ?>
                         <?php $selectedMovementCompanyCount = count($movementCompanies) - count($movementExcludedCompanies); ?>
