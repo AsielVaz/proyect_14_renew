@@ -473,7 +473,7 @@ function webauthn_service(): App\WebAuthnService
 function dashboard_overview(int $operatorId): array
 {
     $ttl = max(0, (int) env_value('DASHBOARD_CACHE_SECONDS', '30'));
-    $cacheKey = 'dashboard_overview_' . $operatorId;
+    $cacheKey = 'dashboard_overview_v2_' . $operatorId;
     $cached = $_SESSION[$cacheKey] ?? null;
     if ($ttl > 0 && is_array($cached) && (int) ($cached['expires'] ?? 0) >= time() && is_array($cached['data'] ?? null)) {
         return $cached['data'];

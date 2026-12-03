@@ -2891,6 +2891,14 @@ $passkeys = $securityModule ? passkey_repository()->publicCredentialsForUser(cur
                 <span class="summary-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 10h16M6 10v8m4-8v8m4-8v8m4-8v8M3 18h18M12 3l9 5H3l9-5Z"/></svg></span>
                 <div><span>Saldo STP Umbrella</span><strong><?= e(report_value($dashboardOverview['stpUmbrellaBalance'], 'money')) ?></strong><small><?= !empty($dashboardOverview['stpUmbrellaUpdatedAt']) ? 'Actualizado ' . e(display_date($dashboardOverview['stpUmbrellaUpdatedAt'], true)) : 'Sin actualización registrada' ?></small></div>
             </article>
+            <article class="summary-card summary-card-stp">
+                <span class="summary-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 10h16M6 10v8m4-8v8m4-8v8m4-8v8M3 18h18M12 3l9 5H3l9-5Z"/></svg></span>
+                <div>
+                    <span>Saldo STP código y chips</span>
+                    <strong><?= e(report_value($dashboardOverview['stpCodigoBalance'], 'money')) ?></strong>
+                    <small><?= !empty($dashboardOverview['stpCodigoUpdatedAt']) ? 'Actualizado ' . e(display_date($dashboardOverview['stpCodigoUpdatedAt'], true)) : 'Sin actualización registrada' ?></small>
+                </div>
+            </article>
             <a class="summary-card summary-card-link" href="?movement=sin-asignar" aria-label="Ver movimientos sin asignar">
                 <span class="summary-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8h14m0 0-3-3m3 3-3 3M20 16H6m0 0 3 3m-3-3 3-3"/></svg></span>
                 <div><span>Movimientos pendientes</span><strong><?= e(report_value($dashboardOverview['pendingBalance'], 'money')) ?></strong><small><?= number_format($dashboardOverview['pendingCount']) ?> movimientos</small></div>
