@@ -406,10 +406,8 @@ textarea:focus {
     margin-bottom: 20px;
 }
 
-@media (min-width: 1760px) {
-    .dashboard-summary {
-        grid-template-columns: repeat(5, minmax(0, 1fr));
-    }
+.dashboard-summary-stp {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
 }
 
 .dashboard-summary .summary-card {
@@ -9985,6 +9983,11 @@ main::before {
 
 .dashboard-summary .summary-card.summary-card-primary {
     border-color: rgba(245, 102, 0, 0.75);
+}
+
+.dashboard-summary-stp .summary-card-stp {
+    min-height: 148px;
+    align-items: center;
 }
 
 .summary-card > div {

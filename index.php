@@ -2887,6 +2887,18 @@ $passkeys = $securityModule ? passkey_repository()->publicCredentialsForUser(cur
                 <span class="summary-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><ellipse cx="12" cy="6" rx="7" ry="3"/><path d="M5 6v5c0 1.7 3.1 3 7 3s7-1.3 7-3V6M5 11v5c0 1.7 3.1 3 7 3s7-1.3 7-3v-5"/></svg></span>
                 <div><span>Saldos internos</span><strong><?= e(report_value($dashboardOverview['internalBalance'], 'money')) ?></strong><small>Cartera interna #13</small></div>
             </article>
+            <a class="summary-card summary-card-link" href="?movement=sin-asignar" aria-label="Ver movimientos sin asignar">
+                <span class="summary-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8h14m0 0-3-3m3 3-3 3M20 16H6m0 0 3 3m-3-3 3-3"/></svg></span>
+                <div><span>Movimientos pendientes</span><strong><?= e(report_value($dashboardOverview['pendingBalance'], 'money')) ?></strong><small><?= number_format($dashboardOverview['pendingCount']) ?> movimientos</small></div>
+            </a>
+            <article class="summary-card <?= abs($dashboardOverview['balanceDifference']) > 0.01 ? 'is-warning' : '' ?>">
+                <span class="summary-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v18M6 6h12M8 6 4 14h8L8 6Zm8 0-4 8h8l-4-8ZM4 14c.7 2 2 3 4 3s3.3-1 4-3m0 0c.7 2 2 3 4 3s3.3-1 4-3"/></svg></span>
+                <div><span>Diferencia de saldos</span><strong><?= e(report_value($dashboardOverview['balanceDifference'], 'money')) ?></strong><small>Estados de cuenta contra pagos</small></div>
+                <?php if (abs($dashboardOverview['balanceDifference']) <= 0.01): ?><span class="summary-status" aria-label="Saldos conciliados"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m7 12 3 3 7-7"/></svg></span><?php endif; ?>
+            </article>
+        </section>
+
+        <section class="dashboard-summary dashboard-summary-stp" aria-label="Saldos STP">
             <article class="summary-card summary-card-stp">
                 <span class="summary-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 10h16M6 10v8m4-8v8m4-8v8m4-8v8M3 18h18M12 3l9 5H3l9-5Z"/></svg></span>
                 <div><span>Saldo STP Umbrella</span><strong><?= e(report_value($dashboardOverview['stpUmbrellaBalance'], 'money')) ?></strong><small><?= !empty($dashboardOverview['stpUmbrellaUpdatedAt']) ? 'Actualizado ' . e(display_date($dashboardOverview['stpUmbrellaUpdatedAt'], true)) : 'Sin actualización registrada' ?></small></div>
@@ -2898,15 +2910,6 @@ $passkeys = $securityModule ? passkey_repository()->publicCredentialsForUser(cur
                     <strong><?= e(report_value($dashboardOverview['stpCodigoBalance'], 'money')) ?></strong>
                     <small><?= !empty($dashboardOverview['stpCodigoUpdatedAt']) ? 'Actualizado ' . e(display_date($dashboardOverview['stpCodigoUpdatedAt'], true)) : 'Sin actualización registrada' ?></small>
                 </div>
-            </article>
-            <a class="summary-card summary-card-link" href="?movement=sin-asignar" aria-label="Ver movimientos sin asignar">
-                <span class="summary-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8h14m0 0-3-3m3 3-3 3M20 16H6m0 0 3 3m-3-3 3-3"/></svg></span>
-                <div><span>Movimientos pendientes</span><strong><?= e(report_value($dashboardOverview['pendingBalance'], 'money')) ?></strong><small><?= number_format($dashboardOverview['pendingCount']) ?> movimientos</small></div>
-            </a>
-            <article class="summary-card <?= abs($dashboardOverview['balanceDifference']) > 0.01 ? 'is-warning' : '' ?>">
-                <span class="summary-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v18M6 6h12M8 6 4 14h8L8 6Zm8 0-4 8h8l-4-8ZM4 14c.7 2 2 3 4 3s3.3-1 4-3m0 0c.7 2 2 3 4 3s3.3-1 4-3"/></svg></span>
-                <div><span>Diferencia de saldos</span><strong><?= e(report_value($dashboardOverview['balanceDifference'], 'money')) ?></strong><small>Estados de cuenta contra pagos</small></div>
-                <?php if (abs($dashboardOverview['balanceDifference']) <= 0.01): ?><span class="summary-status" aria-label="Saldos conciliados"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m7 12 3 3 7-7"/></svg></span><?php endif; ?>
             </article>
         </section>
 
