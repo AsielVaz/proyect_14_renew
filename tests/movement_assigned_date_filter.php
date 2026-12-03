@@ -16,9 +16,10 @@ $pdo->exec('CREATE TEMPORARY TABLE pagos (
     monto DECIMAL(18,2), saldo_acreditable DECIMAL(18,2), tipo_movimiento VARCHAR(40),
     detalle TEXT, descripcion TEXT, descripcion_detallada TEXT,
     fecha_banco DATE, fecha_operacion DATE, fecha_captura DATE, fecha_asignacion DATETIME,
-    usuario_asigna_fac INT, id_captura INT, nombre_corto VARCHAR(80)
+    usuario_asigna_fac INT, id_captura INT, nombre_corto VARCHAR(80), id_captura_edo_cta INT
 )');
 $pdo->exec('CREATE TEMPORARY TABLE captura (id INT PRIMARY KEY, razon INT, nombre_corto INT)');
+$pdo->exec('CREATE TEMPORARY TABLE captura_edo_cta (id INT PRIMARY KEY, referencia VARCHAR(32))');
 $pdo->exec('CREATE TEMPORARY TABLE bancos (id INT PRIMARY KEY, nombre_corto VARCHAR(80))');
 $pdo->exec('CREATE TEMPORARY TABLE empresas (id INT PRIMARY KEY, razon VARCHAR(180))');
 $pdo->exec('CREATE TEMPORARY TABLE clientes (id INT PRIMARY KEY, nombre VARCHAR(180))');
@@ -64,6 +65,29 @@ $bankResult = $repository->page(
 );
 if ((int) $bankResult['total'] !== 1 || (int) $bankResult['rows'][0]['id'] !== 501) {
     throw new RuntimeException('El rango debe filtrar por fecha de banco e incluir el último día.');
+}
+
+$pdo->exec("INSERT INTO captura_edo_cta VALUES (5, '0000321')");
+$pdo->exec("UPDATE pagos SET id_captura_edo_cta = 5, detalle = 'Detalle de prueba',
+    descripcion = 'Descripción de prueba', descripcion_detallada = 'Referencia detallada de prueba' WHERE id = 501");
+$export = iterator_to_array($repository->assignedExportRows('"Cartera de prueba"', dateFrom: '2026-11-15', dateType: 'bank'));
+if (count($export) !== 1 || (int) $export[0]['id'] !== 501 || $export[0]['referencia'] !== '0000321'
+    || $export[0]['__detalle'] !== 'Detalle de prueba' || $export[0]['__descripcion'] !== 'Descripción de prueba'
+    || $export[0]['__descripcion_detallada'] !== 'Referencia detallada de prueba' || $export[0]['monto'] !== 100.0) {
+    throw new RuntimeException('El Excel debe respetar los filtros y conservar las descripciones y la referencia bancaria.');
+}
+$pdo->exec("INSERT INTO clientes VALUES (75, 'Otra cartera')");
+$pdo->exec("INSERT INTO pagos (id, nombre, status, id_factura, empresa, banco, monto, tipo_movimiento)
+    VALUES (503, '75', 'asignado', 8, 4, 'BBVA', 200, 'Deposito')");
+$withDocument = iterator_to_array($repository->assignedExportRows('', documentFilters: ['document']));
+if (array_map('intval', array_column($withDocument, 'id')) !== [503]
+    || iterator_to_array($repository->assignedExportRows('', excludedCompanyIds: [4])) !== []) {
+    throw new RuntimeException('La exportación debe respetar los filtros de documento y empresa.');
+}
+$portal = new App\ClientPortalAccess($pdo, 1, 74);
+$portalRows = iterator_to_array((new MovementRepository($pdo, $portal))->assignedExportRows('', clientId: 75));
+if (count($portalRows) !== 2 || array_unique(array_map('intval', array_column($portalRows, 'client_id'))) !== [74]) {
+    throw new RuntimeException('La exportación del cliente debe respetar el alcance de su cartera.');
 }
 
 echo "Rangos de fecha de asignación y de banco verificados.\n";

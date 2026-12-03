@@ -29,6 +29,9 @@ $denies = static function (callable $operation, string $message): void {
 $ids = static fn (array $rows): array => array_map('intval', array_column($rows, 'id'));
 
 $assert(ClientPortalAccess::allowsRoute(['movement' => 'asignados'], 'GET'), 'Debe conservarse la consulta de movimientos.');
+$assert(ClientPortalAccess::allowsRoute(['movement' => 'asignados', 'export' => 'xlsx'], 'GET')
+    && !ClientPortalAccess::allowsRoute(['movement' => 'cartera', 'export' => 'xlsx'], 'GET'),
+    'La ruta de descarga de movimientos debe limitarse al listado de asignados.');
 $assert(!ClientPortalAccess::allowsRoute(['movement' => 'asignados'], 'POST'), 'Los movimientos solo admiten lectura.');
 $assert(!ClientPortalAccess::allowsRoute(['catalog' => 'usuarios'], 'GET'), 'Catálogos queda fuera del portal.');
 $assert(ClientPortalAccess::allowsRoute(['invoice' => 'create', 'payment_id' => '301'], 'POST'), 'Debe admitirse facturar un movimiento.');

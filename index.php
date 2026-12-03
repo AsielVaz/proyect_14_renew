@@ -390,6 +390,71 @@ if ($bankingModule && $_SERVER['REQUEST_METHOD'] === 'GET' && in_array((string) 
     exit;
 }
 
+if ($_SERVER['REQUEST_METHOD'] === 'GET' && ($_GET['export'] ?? '') === 'xlsx' && $movementKey === 'asignados') {
+    $path = null;
+    try {
+        current_operator_id();
+        $repository = movement_repository();
+        $clientId = $clientPortal?->walletId ?? (filter_input(INPUT_GET, 'client', FILTER_VALIDATE_INT) ?: null);
+        if ($clientId !== null && $clientPortal === null && !$repository->client($clientId)) {
+            $clientId = null;
+        }
+        $excludedCompanies = (array) ($_GET['company_exclude'] ?? []);
+        if ($excludedCompanies !== []) {
+            $excludedCompanies = array_intersect(
+                array_map('intval', $excludedCompanies), array_column($repository->companiesForFilter(), 'id')
+            );
+        }
+        [$from, $to] = filter_date_range($_GET['from'] ?? '', $_GET['to'] ?? '');
+        $rows = $repository->assignedExportRows(
+            trim((string) ($_GET['q'] ?? '')),
+            $clientId,
+            (array) ($_GET['doc_filter'] ?? []),
+            (string) ($_GET['movement_type'] ?? ''),
+            $from,
+            $to,
+            (string) ($_GET['date_type'] ?? 'assigned'),
+            $excludedCompanies
+        );
+        $headers = [
+            'id' => 'ID de movimiento', 'cliente' => 'Cliente / cartera', 'client_id' => 'ID de cartera', 'empresa' => 'Empresa',
+            'tipo_movimiento' => 'Tipo de movimiento', 'monto' => 'Monto original',
+            'banco' => 'Banco', 'cuenta' => 'Cuenta bancaria', 'referencia' => 'Referencia bancaria',
+            'fecha_banco' => 'Fecha de banco', 'fecha_asignacion' => 'Fecha de asignación', 'fecha_captura' => 'Fecha de captura',
+            'asigno' => 'Asignó', '__detalle' => 'Detalle', '__descripcion' => 'Descripción',
+            '__descripcion_detallada' => 'Descripción detallada',
+        ];
+        if ($clientPortal === null) {
+            $headers += ['bank_capture_id' => 'ID de captura', 'id_factura' => 'ID de factura', 'id_factura_res' => 'ID de complemento'];
+        }
+        session_write_close();
+        set_time_limit(300);
+        $path = tempnam(sys_get_temp_dir(), 's14-movimientos-');
+        if ($path === false) {
+            throw new RuntimeException('No fue posible preparar el archivo de Excel.');
+        }
+        xlsx_export_service()->write($path, 'Movimientos asignados', $headers, $rows, [
+            'widths' => ['cliente' => 30, 'empresa' => 32, '__detalle' => 40, '__descripcion' => 45, '__descripcion_detallada' => 65],
+            'wrap_text' => true,
+        ]);
+        header('Content-Type: application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+        header('Content-Disposition: attachment; filename="movimientos-asignados-' . date('Y-m-d') . '.xlsx"');
+        header('Content-Length: ' . filesize($path));
+        header('Cache-Control: private, no-store, max-age=0');
+        readfile($path);
+    } catch (Throwable $exception) {
+        error_log('Excel movimientos asignados: ' . $exception->getMessage());
+        http_response_code(500);
+        header('Content-Type: text/plain; charset=UTF-8');
+        echo 'No fue posible generar el archivo de Excel.';
+    } finally {
+        if (is_string($path)) {
+            unlink($path);
+        }
+    }
+    exit;
+}
+
 if ($_SERVER['REQUEST_METHOD'] === 'GET' && ($_GET['export'] ?? '') === 'xlsx'
     && (($invoiceModule && $invoiceView === 'list') || ($complementModule && $complementView === 'list'))) {
     try {
@@ -2418,6 +2483,7 @@ $passkeys = $securityModule ? passkey_repository()->publicCredentialsForUser(cur
                     <?php endif; ?>
                     <?php if ($movementSupportsFullPagination): ?><label class="movement-page-size"><span>Registros</span><select name="per_page"><option value="25" <?= $movementPerPageValue === '25' ? 'selected' : '' ?>>25</option><option value="50" <?= $movementPerPageValue === '50' ? 'selected' : '' ?>>50</option><option value="100" <?= $movementPerPageValue === '100' ? 'selected' : '' ?>>100</option><?php if ($movementHasAppliedFilter): ?><option value="all" <?= $movementPerPageValue === 'all' ? 'selected' : '' ?>>Todos</option><?php endif; ?></select></label><?php endif; ?>
                     <?php if (!$movementListsAll): ?><button class="button<?= $movementKey === 'asignados' ? ' movement-filter-submit' : '' ?>" type="submit">Buscar</button><?php endif; ?>
+                    <?php if ($movementKey === 'asignados'): ?><button class="button movement-filter-submit" type="submit" name="export" value="xlsx">Exportar a Excel</button><?php endif; ?>
                     <?php if ($movementKey === 'cartera' && ($movementSearch !== '' || $movementFrom !== '' || $movementTo !== '' || $movementDateType !== 'bank')): ?><a class="button subtle" href="?<?= e(http_build_query(['movement'=>'cartera','client'=>$movementClient['id'] ?? null])) ?>">Limpiar</a><?php endif; ?>
                     <?php if ($movementHasVisibleSearch): ?><small class="movement-visible-search-status" id="visibleMovementSearchStatus" data-visible-movement-status aria-live="polite"><?= number_format(count($movementResult['rows'])) ?> registros visibles. <?= $movementListsAll ? 'Escribe para filtrar todos los movimientos pendientes.' : 'Escribe para filtrar esta página; presiona Enter para buscar en todo el historial.' ?></small><?php endif; ?>
                 </form>
@@ -3812,6 +3878,7 @@ $passkeys = $securityModule ? passkey_repository()->publicCredentialsForUser(cur
         visibleMovementInput.addEventListener('input', filterVisibleMovements);
         visibleMovementInput.addEventListener('search', filterVisibleMovements);
         visibleMovementSearch.addEventListener('submit', (event) => {
+            if (event.submitter?.name === 'export') return;
             if (localOnly) {
                 event.preventDefault();
                 filterVisibleMovements();

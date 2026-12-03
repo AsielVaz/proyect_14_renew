@@ -37,4 +37,22 @@ assert_xlsx(str_contains($sheet, 'Compañía &amp; Asociados'), 'El contenido de
 assert_xlsx(str_contains($sheet, '<v>1250.5</v>'), 'El importe no fue exportado como número.');
 assert_xlsx(is_string($workbook) && str_contains($workbook, 'Facturas   prueba'), 'El nombre de la hoja no fue normalizado.');
 
-echo "4 comprobaciones de exportación XLSX superadas.\n";
+$stream = tempnam(sys_get_temp_dir(), 's14-xlsx-test-');
+assert_xlsx($stream !== false, 'No fue posible preparar el archivo de la prueba por lotes.');
+try {
+    $movements = (static function (): Generator {
+        yield 71 => ['referencia' => '0000321'];
+        yield 72 => ['referencia' => '=001'];
+    })();
+    (new XlsxExportService())->write($stream, 'Movimientos asignados', ['referencia' => 'Referencia'], $movements);
+    assert_xlsx($zip->open($stream) === true, 'El XLSX generado desde un iterable debe ser válido.');
+    $sheet = $zip->getFromName('xl/worksheets/sheet1.xml');
+    $zip->close();
+    assert_xlsx(is_string($sheet) && str_contains($sheet, 'autoFilter ref="A1:A3"')
+        && str_contains($sheet, '>0000321</t>') && str_contains($sheet, '>=001</t>'),
+        'La hoja debe conservar las referencias como texto y numerar las filas consecutivamente.');
+} finally {
+    unlink($stream);
+}
+
+echo "Exportación XLSX verificada.\n";
