@@ -160,4 +160,28 @@ $pdo->exec('INSERT INTO facturar_rel_complementos (id_factura, id_complemento, m
 $assert($complement->find(401) !== null, 'El complemento histórico propio sigue visible con sus relaciones autorizadas.');
 $denies(static fn () => $portal->assertDocument('complemento', 401), 'Los archivos completos no deben exponer las relaciones de otra cartera.');
 
+$pdo->exec('CREATE TEMPORARY TABLE relacion_factura_pago (id_factura INT, id_pago INT)');
+$links = $pdo->prepare('INSERT INTO relacion_factura_pago VALUES (?, 301), (?, 302), (?, 303), (?, 303)');
+$links->execute(array_fill(0, 4, $invoiceId));
+$clientInvoices = array_column($invoice->page('', 1, includeAssociatedPayments: true)['rows'], 'associated_payment_ids', 'id');
+$staffInvoices = array_column((new InvoiceRepository($pdo))->page('', 1, includeAssociatedPayments: true)['rows'], 'associated_payment_ids', 'id');
+$assert($clientInvoices[$invoiceId] === [301, 303] && $clientInvoices[203] === [],
+    'El cliente debe ver los pagos propios asociados sin duplicados.');
+$assert($staffInvoices[$invoiceId] === [301, 302, 303],
+    'El personal debe ver las asociaciones directas y las de la tabla de relación.');
+
+$pdo->exec("INSERT INTO clientes (id, nombre) VALUES (13, 'Interno')");
+$pdo->exec("INSERT INTO facturas (id, nombre, razon, fecha, id_clave_corta, metodo_pago, total_iva)
+    VALUES (299, 13, 11, '2026-11-10', 51, 2, 10)");
+$pdo->exec('INSERT INTO relacion_factura_pago VALUES (201, 303), (NULL, 303)');
+$staffInvoiceRepository = new InvoiceRepository($pdo);
+$assert($ids($staffInvoiceRepository->page('', 1, withoutPaymentOnly: true)['rows']) === [204, 203, 202],
+    'El filtro excluye la cartera 13 y las facturas vinculadas por pago directo o tabla de relación.');
+$assert($ids($invoice->exportRows('', withoutPaymentOnly: true)) === [203]
+    && $invoice->countPendingStamp('', '', '', withoutPaymentOnly: true) === 1,
+    'El Excel y el contador de pendientes deben respetar el filtro sin pago asociado.');
+$pdo->exec('UPDATE facturas SET id_pago = 303 WHERE id = 203');
+$assert($invoice->page('', 1, withoutPaymentOnly: true)['rows'] === [],
+    'El filtro también excluye una factura vinculada únicamente por id_pago.');
+
 echo "client_portal_access: ok\n";

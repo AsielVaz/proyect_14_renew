@@ -8,8 +8,8 @@ if ($source === false) {
 }
 
 $checks = [
-    'columna de timbrado visible' => substr_count($source, '<th>Timbrar</th>') === 2,
-    'acción directa para facturas' => str_contains($source, 'class="direct-stamp-form"'),
+    'columna de timbrado visible solo en complementos' => substr_count($source, '<th>Timbrar</th>') === 1,
+    'columna de pago asociado en facturas' => str_contains($source, '<th>Pago asociado</th>'),
     'acción directa para complementos' => str_contains($source, 'aria-label="Timbrar complemento #'),
     'acción contextual de facturas conservada' => str_contains($source, 'data-action-label="Timbrar factura"'),
     'acción contextual de complementos conservada' => str_contains($source, 'data-action-label="Timbrar complemento"'),

@@ -2576,11 +2576,6 @@ tbody tr:hover {
     white-space: nowrap;
 }
 
-.direct-stamp-form {
-    display: inline-flex;
-    margin: 0;
-}
-
 .record-menu-trigger {
     display: inline-grid;
     width: 34px;

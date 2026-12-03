@@ -28,7 +28,8 @@ final class InvoiceRepository
         string $dateFrom,
         string $dateTo,
         bool $pendingStampOnly,
-        bool $automaticOnly
+        bool $automaticOnly,
+        bool $withoutPaymentOnly = false
     ): array {
         $where = 'WHERE f.razon <> 132';
         $where .= $this->portal?->scope('f.nombre') ?? '';
@@ -40,6 +41,13 @@ final class InvoiceRepository
         }
         if ($automaticOnly) {
             $where .= ' AND f.usuario_crea IS NULL';
+        }
+        if ($withoutPaymentOnly) {
+            $scope = $this->portal?->scope('p.nombre') ?? '';
+            $directPayment = $this->directPaymentIdExpression();
+            $where .= " AND f.nombre <> '13' AND COALESCE({$directPayment}, 0) <= 0
+                AND f.id NOT IN (SELECT r.id_factura FROM relacion_factura_pago r
+                    INNER JOIN pagos p ON p.id = r.id_pago WHERE r.id_factura > 0{$scope})";
         }
         $params = [];
         if ($search !== '') {
@@ -65,9 +73,14 @@ final class InvoiceRepository
         return [$where, $params];
     }
 
-    public function countPendingStamp(string $search, string $dateFrom, string $dateTo, bool $automaticOnly = false): int
-    {
-        [$where, $params] = $this->listConditions($search, $dateFrom, $dateTo, true, $automaticOnly);
+    public function countPendingStamp(
+        string $search,
+        string $dateFrom,
+        string $dateTo,
+        bool $automaticOnly = false,
+        bool $withoutPaymentOnly = false
+    ): int {
+        [$where, $params] = $this->listConditions($search, $dateFrom, $dateTo, true, $automaticOnly, $withoutPaymentOnly);
         $query = $this->pdo->prepare('SELECT COUNT(*) FROM facturas f ' . self::catalogJoins() . ' ' . $where);
         $query->execute($params);
         return (int) $query->fetchColumn();
@@ -80,9 +93,11 @@ final class InvoiceRepository
         string $dateFrom = '',
         string $dateTo = '',
         bool $pendingStampOnly = false,
-        bool $automaticOnly = false
+        bool $automaticOnly = false,
+        bool $includeAssociatedPayments = false,
+        bool $withoutPaymentOnly = false
     ): array {
-        [$where, $params] = $this->listConditions($search, $dateFrom, $dateTo, $pendingStampOnly, $automaticOnly);
+        [$where, $params] = $this->listConditions($search, $dateFrom, $dateTo, $pendingStampOnly, $automaticOnly, $withoutPaymentOnly);
         $joins = ' FROM facturas f ' . self::catalogJoins() . '
             LEFT JOIN formas_pago fp ON fp.id = f.forma_pago
             LEFT JOIN metodos_pago mp ON mp.id = f.metodo_pago
@@ -95,8 +110,7 @@ final class InvoiceRepository
         $page = max(1, $page);
         $offset = ($page - 1) * $perPage;
         $fetchLimit = $perPage + 1;
-        $paymentId = $this->portal === null ? 'f.id_pago' :
-            '(SELECT p.id FROM pagos p WHERE p.id = f.id_pago' . $this->portal->scope('p.nombre') . ')';
+        $paymentId = $this->directPaymentIdExpression();
         $query = $this->pdo->prepare('SELECT f.id, f.fecha, f.serie, f.folio, f.total_iva, f.uuid, f.token,
             f.status, f.status_error, f.status_pago, ' . $paymentId . ' AS id_pago, f.metodo_pago AS method_id,
             f.nombre AS client_id, f.razon AS company_id, f.id_clave_corta AS receiver_id,
@@ -111,10 +125,45 @@ final class InvoiceRepository
         if ($hasNext) {
             array_pop($rows);
         }
+        if ($includeAssociatedPayments && $rows !== []) {
+            $rows = $this->withAssociatedPayments($rows);
+        }
         return [
             'rows' => $rows, 'total' => count($rows), 'page' => $page,
             'lastPage' => $page + ($hasNext ? 1 : 0), 'hasNext' => $hasNext, 'totalExact' => false,
         ];
+    }
+
+    private function directPaymentIdExpression(): string
+    {
+        return $this->portal === null ? 'f.id_pago' :
+            '(SELECT p.id FROM pagos p WHERE p.id = f.id_pago' . $this->portal->scope('p.nombre') . ')';
+    }
+
+    private function withAssociatedPayments(array $rows): array
+    {
+        $invoiceIds = array_map('intval', array_column($rows, 'id'));
+        $placeholders = implode(',', array_fill(0, count($invoiceIds), '?'));
+        $scope = $this->portal?->scope('p.nombre') ?? '';
+        $payments = [];
+        $query = $this->pdo->prepare("SELECT r.id_factura, p.id AS id_pago FROM relacion_factura_pago r
+            INNER JOIN pagos p ON p.id = r.id_pago WHERE r.id_factura IN ({$placeholders}){$scope}");
+        $query->execute($invoiceIds);
+        foreach ($query->fetchAll() as $payment) {
+            $payments[(int) $payment['id_factura']][(int) $payment['id_pago']] = true;
+        }
+
+        foreach ($rows as &$row) {
+            $ids = $payments[(int) $row['id']] ?? [];
+            $directPaymentId = (int) $row['id_pago'];
+            if ($directPaymentId > 0) {
+                $ids[$directPaymentId] = true;
+            }
+            $row['associated_payment_ids'] = array_keys($ids);
+            sort($row['associated_payment_ids'], SORT_NUMERIC);
+        }
+        unset($row);
+        return $rows;
     }
 
     public function exportRows(
@@ -122,16 +171,17 @@ final class InvoiceRepository
         string $dateFrom = '',
         string $dateTo = '',
         bool $pendingStampOnly = false,
-        bool $automaticOnly = false
+        bool $automaticOnly = false,
+        bool $withoutPaymentOnly = false
     ): array
     {
-        if (!$pendingStampOnly && !$automaticOnly && $search === '' && $dateFrom === '' && $dateTo === '') {
+        if (!$pendingStampOnly && !$automaticOnly && !$withoutPaymentOnly && $search === '' && $dateFrom === '' && $dateTo === '') {
             $today = new \DateTimeImmutable('today');
             $dateFrom = $today->modify('-9 days')->format('Y-m-d');
             $dateTo = $today->format('Y-m-d');
         }
 
-        return $this->page($search, 1, 10000, $dateFrom, $dateTo, $pendingStampOnly, $automaticOnly)['rows'];
+        return $this->page($search, 1, 10000, $dateFrom, $dateTo, $pendingStampOnly, $automaticOnly, withoutPaymentOnly: $withoutPaymentOnly)['rows'];
     }
 
     private static function numericSearchValue(string $value): ?float
