@@ -96,6 +96,7 @@ $pdo->exec("INSERT INTO facturas (id, nombre, razon, fecha, uuid, total_iva, id_
 $pdo->exec("INSERT INTO facturas_complementos (id, nombre, razon, folio, uuid, total_factura, fecha_pago)
     VALUES (401,101,11,'PRUEBA-A','COMP-A',10,'2026-11-11'), (402,102,11,'PRUEBA-B','COMP-B',20,'2026-11-11')");
 $pdo->exec('INSERT INTO facturar_rel_complementos (id, id_factura, id_complemento, monto) VALUES (1,201,401,10), (2,201,402,20)');
+$pdo->exec('CREATE TEMPORARY TABLE relacion_factura_pago (id_factura INT, id_pago INT)');
 $pdo->exec("INSERT INTO pagos (id, nombre, monto, tipo_movimiento, empresa, status, banco, fecha_banco) VALUES
     (301,101,100,'Deposito',11,'asignado','BANCO','2026-11-11'), (302,102,100,'Deposito',11,'asignado','BANCO','2026-11-11')");
 
@@ -160,28 +161,37 @@ $pdo->exec('INSERT INTO facturar_rel_complementos (id_factura, id_complemento, m
 $assert($complement->find(401) !== null, 'El complemento histórico propio sigue visible con sus relaciones autorizadas.');
 $denies(static fn () => $portal->assertDocument('complemento', 401), 'Los archivos completos no deben exponer las relaciones de otra cartera.');
 
-$pdo->exec('CREATE TEMPORARY TABLE relacion_factura_pago (id_factura INT, id_pago INT)');
-$links = $pdo->prepare('INSERT INTO relacion_factura_pago VALUES (?, 301), (?, 302), (?, 303), (?, 303)');
-$links->execute(array_fill(0, 4, $invoiceId));
-$clientInvoices = array_column($invoice->page('', 1, includeAssociatedPayments: true)['rows'], 'associated_payment_ids', 'id');
-$staffInvoices = array_column((new InvoiceRepository($pdo))->page('', 1, includeAssociatedPayments: true)['rows'], 'associated_payment_ids', 'id');
-$assert($clientInvoices[$invoiceId] === [301, 303] && $clientInvoices[203] === [],
-    'El cliente debe ver los pagos propios asociados sin duplicados.');
-$assert($staffInvoices[$invoiceId] === [301, 302, 303],
-    'El personal debe ver las asociaciones directas y las de la tabla de relación.');
-
 $pdo->exec("INSERT INTO clientes (id, nombre) VALUES (13, 'Interno')");
 $pdo->exec("INSERT INTO facturas (id, nombre, razon, fecha, id_clave_corta, metodo_pago, total_iva)
-    VALUES (299, 13, 11, '2026-11-10', 51, 2, 10)");
-$pdo->exec('INSERT INTO relacion_factura_pago VALUES (201, 303), (NULL, 303)');
+    VALUES (299, 13, 11, '2026-11-10', 51, 1, 100)");
+$pdo->exec('INSERT INTO relacion_factura_pago VALUES (204, 302), (NULL, 303)');
 $staffInvoiceRepository = new InvoiceRepository($pdo);
-$assert($ids($staffInvoiceRepository->page('', 1, withoutPaymentOnly: true)['rows']) === [204, 203, 202],
-    'El filtro excluye la cartera 13 y las facturas vinculadas por pago directo o tabla de relación.');
-$assert($ids($invoice->exportRows('', withoutPaymentOnly: true)) === [203]
-    && $invoice->countPendingStamp('', '', '', withoutPaymentOnly: true) === 1,
+$assert($ids($staffInvoiceRepository->page('', 1, paymentStatus: 'no_payments')['rows']) === [203],
+    'Sin pagos excluye la cartera 13, los pagos directos, las relaciones bancarias y los abonos parciales PPD.');
+$assert($ids($invoice->exportRows('', paymentStatus: 'no_payments')) === [203]
+    && $invoice->countPendingStamp('', '', '', paymentStatus: 'no_payments') === 1,
     'El Excel y el contador de pendientes deben respetar el filtro sin pago asociado.');
-$pdo->exec('UPDATE facturas SET id_pago = 303 WHERE id = 203');
-$assert($invoice->page('', 1, withoutPaymentOnly: true)['rows'] === [],
-    'El filtro también excluye una factura vinculada únicamente por id_pago.');
+$staffBalances = array_column($staffInvoiceRepository->page('', 1)['rows'], null, 'id');
+$assert($staffBalances[$invoiceId]['payment_state'] === 'settled' && $staffBalances[204]['payment_state'] === 'settled'
+    && $staffBalances[203]['payment_state'] === 'no_payments' && (float) $staffBalances[203]['saldo_pendiente'] === 100.0,
+    'Las PUE con pago directo o vinculado se liquidan y las demás muestran el total.');
+$assert($staffBalances[201]['payment_state'] === 'settled'
+    && $staffBalances[202]['payment_state'] === 'pending' && (float) $staffBalances[202]['saldo_pendiente'] === 90.0,
+    'Las PPD suman sus abonos y muestran el saldo pendiente.');
+
+$pdo->exec("INSERT INTO facturas (id, nombre, razon, fecha, id_clave_corta, metodo_pago, total_iva)
+    VALUES (210,101,11,'2026-11-10',51,2,100), (211,101,11,'2026-11-10',51,2,100),
+           (212,101,11,'2026-11-10',51,2,100), (213,101,11,'2026-11-10',51,2,100),
+           (214,101,11,'2026-11-10',51,2,100)");
+$pdo->exec("INSERT INTO facturas_complementos (id, nombre, razon, status) VALUES (499,101,11,'Cancelado')");
+$pdo->exec("INSERT INTO facturar_rel_complementos (id_factura, id_complemento, monto)
+    VALUES (210,401,90), (211,401,110), (212,401,89.99), (213,401,110.01), (214,499,100)");
+$assert($ids($invoice->page('', 1, paymentStatus: 'pending')['rows']) === [213, 212],
+    'El filtro Pendientes conserva las diferencias fuera de la tolerancia.');
+$balances = array_column($invoice->page('', 1)['rows'], null, 'id');
+$assert($balances[210]['payment_state'] === 'settled' && $balances[211]['payment_state'] === 'settled'
+    && (float) $balances[212]['saldo_pendiente'] === 10.01 && (float) $balances[213]['saldo_pendiente'] === -10.01
+    && $balances[214]['payment_state'] === 'no_payments',
+    'La tolerancia incluye ±10 pesos y los complementos cancelados no abonan.');
 
 echo "client_portal_access: ok\n";

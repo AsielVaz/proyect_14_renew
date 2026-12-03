@@ -18,7 +18,10 @@ try {
     $pdo->exec('CREATE TEMPORARY TABLE formas_pago (id INT PRIMARY KEY, forma_pago VARCHAR(100))');
     $pdo->exec('CREATE TEMPORARY TABLE metodos_pago (id INT PRIMARY KEY, metodo_pago VARCHAR(100))');
     $pdo->exec('CREATE TEMPORARY TABLE usuarios (id INT PRIMARY KEY, nombre VARCHAR(100))');
-    $pdo->exec('CREATE TEMPORARY TABLE facturar_rel_complementos (id_factura INT, monto DECIMAL(18,2))');
+    $pdo->exec('CREATE TEMPORARY TABLE facturar_rel_complementos (id_factura INT, id_complemento INT, monto DECIMAL(18,2))');
+    $pdo->exec('CREATE TEMPORARY TABLE facturas_complementos (id INT PRIMARY KEY, status VARCHAR(30))');
+    $pdo->exec('CREATE TEMPORARY TABLE relacion_factura_pago (id_factura INT, id_pago INT)');
+    $pdo->exec('CREATE TEMPORARY TABLE pagos (id INT PRIMARY KEY)');
     $pdo->exec('CREATE TEMPORARY TABLE facturas (
         id INT PRIMARY KEY, fecha DATETIME, serie VARCHAR(20), folio VARCHAR(50),
         total_iva DECIMAL(18,2), uuid VARCHAR(100), token VARCHAR(100), status VARCHAR(50),
@@ -74,7 +77,7 @@ try {
     $assert($repository->countPendingStamp('F-103', '2026-11-30', '2026-11-30', automaticOnly: true) === 1,
         'El contador debe conservar la búsqueda y el rango de fechas.');
 } finally {
-    foreach (['facturas', 'facturar_rel_complementos', 'usuarios', 'metodos_pago', 'formas_pago', 'claves_cortas', 'empresas', 'clientes'] as $table) {
+    foreach (['facturas', 'facturar_rel_complementos', 'facturas_complementos', 'relacion_factura_pago', 'pagos', 'usuarios', 'metodos_pago', 'formas_pago', 'claves_cortas', 'empresas', 'clientes'] as $table) {
         $pdo->exec("DROP TEMPORARY TABLE IF EXISTS `{$table}`");
     }
 }

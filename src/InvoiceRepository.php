@@ -11,6 +11,7 @@ use Throwable;
 final class InvoiceRepository
 {
     private const PENDING_STAMP_START_DATE = '2026-11-01';
+    private const SETTLEMENT_TOLERANCE = 10;
 
     public function __construct(private readonly PDO $pdo, private readonly ?ClientPortalAccess $portal = null)
     {
@@ -29,7 +30,7 @@ final class InvoiceRepository
         string $dateTo,
         bool $pendingStampOnly,
         bool $automaticOnly,
-        bool $withoutPaymentOnly = false
+        string $paymentStatus = ''
     ): array {
         $where = 'WHERE f.razon <> 132';
         $where .= $this->portal?->scope('f.nombre') ?? '';
@@ -42,14 +43,15 @@ final class InvoiceRepository
         if ($automaticOnly) {
             $where .= ' AND f.usuario_crea IS NULL';
         }
-        if ($withoutPaymentOnly) {
-            $scope = $this->portal?->scope('p.nombre') ?? '';
-            $directPayment = $this->directPaymentIdExpression();
-            $where .= " AND f.nombre <> '13' AND COALESCE({$directPayment}, 0) <= 0
-                AND f.id NOT IN (SELECT r.id_factura FROM relacion_factura_pago r
-                    INNER JOIN pagos p ON p.id = r.id_pago WHERE r.id_factura > 0{$scope})";
-        }
+        [$paymentJoins, $paymentState, $pendingBalance] = $this->paymentBalanceSql();
         $params = [];
+        if ($paymentStatus !== '') {
+            $where .= " AND ({$paymentState}) = :payment_status";
+            $params['payment_status'] = $paymentStatus;
+            if ($paymentStatus === 'no_payments') {
+                $where .= " AND f.nombre <> '13'";
+            }
+        }
         if ($search !== '') {
             $textCondition = "CONCAT_WS(' ', CAST(f.id AS CHAR), CAST(f.folio AS CHAR), f.serie,
                 f.uuid, c.nombre, e.razon, cc.rfc, cc.razon_social, CAST(f.total_iva AS CHAR)) LIKE :search";
@@ -70,7 +72,34 @@ final class InvoiceRepository
             $where .= ' AND f.fecha < :date_to';
             $params['date_to'] = (new \DateTimeImmutable($dateTo))->modify('+1 day')->format('Y-m-d') . ' 00:00:00';
         }
-        return [$where, $params];
+        return [$where, $params, $paymentJoins, $paymentState, $pendingBalance];
+    }
+
+    private function paymentBalanceSql(): array
+    {
+        $scope = $this->portal?->scope('p.nombre') ?? '';
+        $directPayment = $this->directPaymentIdExpression();
+        $joins = " LEFT JOIN (
+                SELECT DISTINCT r.id_factura FROM relacion_factura_pago r
+                INNER JOIN pagos p ON p.id = r.id_pago WHERE r.id_factura > 0{$scope}
+            ) linked_payment ON linked_payment.id_factura = f.id
+            LEFT JOIN (
+                SELECT r.id_factura, SUM(r.monto) AS total_pagado
+                FROM facturar_rel_complementos r
+                INNER JOIN facturas_complementos fc ON fc.id = r.id_complemento
+                WHERE COALESCE(fc.status, '') <> 'Cancelado'
+                GROUP BY r.id_factura
+            ) pagos_factura ON pagos_factura.id_factura = f.id ";
+        $difference = 'ROUND(COALESCE(f.total_iva, 0) - COALESCE(pagos_factura.total_pagado, 0), 2)';
+        $hasPuePayment = "(COALESCE({$directPayment}, 0) > 0 OR linked_payment.id_factura IS NOT NULL)";
+        $settled = "CASE WHEN f.metodo_pago = 2 THEN ABS({$difference}) <= " . self::SETTLEMENT_TOLERANCE
+            . " ELSE {$hasPuePayment} END";
+        $state = "CASE WHEN {$settled} THEN 'settled'
+            WHEN f.metodo_pago = 2 AND COALESCE(pagos_factura.total_pagado, 0) > 0 THEN 'pending'
+            ELSE 'no_payments' END";
+        $balance = "CASE WHEN {$settled} THEN 0 WHEN f.metodo_pago = 2 THEN {$difference}
+            ELSE COALESCE(f.total_iva, 0) END";
+        return [$joins, $state, $balance];
     }
 
     public function countPendingStamp(
@@ -78,10 +107,11 @@ final class InvoiceRepository
         string $dateFrom,
         string $dateTo,
         bool $automaticOnly = false,
-        bool $withoutPaymentOnly = false
+        string $paymentStatus = ''
     ): int {
-        [$where, $params] = $this->listConditions($search, $dateFrom, $dateTo, true, $automaticOnly, $withoutPaymentOnly);
-        $query = $this->pdo->prepare('SELECT COUNT(*) FROM facturas f ' . self::catalogJoins() . ' ' . $where);
+        [$where, $params, $paymentJoins] = $this->listConditions($search, $dateFrom, $dateTo, true, $automaticOnly, $paymentStatus);
+        $query = $this->pdo->prepare('SELECT COUNT(*) FROM facturas f ' . self::catalogJoins()
+            . ($paymentStatus !== '' ? $paymentJoins : '') . ' ' . $where);
         $query->execute($params);
         return (int) $query->fetchColumn();
     }
@@ -94,19 +124,14 @@ final class InvoiceRepository
         string $dateTo = '',
         bool $pendingStampOnly = false,
         bool $automaticOnly = false,
-        bool $includeAssociatedPayments = false,
-        bool $withoutPaymentOnly = false
+        string $paymentStatus = ''
     ): array {
-        [$where, $params] = $this->listConditions($search, $dateFrom, $dateTo, $pendingStampOnly, $automaticOnly, $withoutPaymentOnly);
+        [$where, $params, $paymentJoins, $paymentState, $pendingBalance] =
+            $this->listConditions($search, $dateFrom, $dateTo, $pendingStampOnly, $automaticOnly, $paymentStatus);
         $joins = ' FROM facturas f ' . self::catalogJoins() . '
             LEFT JOIN formas_pago fp ON fp.id = f.forma_pago
             LEFT JOIN metodos_pago mp ON mp.id = f.metodo_pago
-            LEFT JOIN (
-                SELECT id_factura, SUM(monto) AS total_pagado
-                FROM facturar_rel_complementos
-                GROUP BY id_factura
-            ) pagos_factura ON pagos_factura.id_factura = f.id
-            LEFT JOIN usuarios u ON u.id = f.usuario_crea ';
+            LEFT JOIN usuarios u ON u.id = f.usuario_crea ' . $paymentJoins;
         $page = max(1, $page);
         $offset = ($page - 1) * $perPage;
         $fetchLimit = $perPage + 1;
@@ -114,7 +139,7 @@ final class InvoiceRepository
         $query = $this->pdo->prepare('SELECT f.id, f.fecha, f.serie, f.folio, f.total_iva, f.uuid, f.token,
             f.status, f.status_error, f.status_pago, ' . $paymentId . ' AS id_pago, f.metodo_pago AS method_id,
             f.nombre AS client_id, f.razon AS company_id, f.id_clave_corta AS receiver_id,
-            GREATEST(0, f.total_iva - COALESCE(pagos_factura.total_pagado, 0)) AS saldo_pendiente,
+            ' . $pendingBalance . ' AS saldo_pendiente, ' . $paymentState . ' AS payment_state,
             c.nombre AS cliente, c.correo AS cliente_correo,
             e.razon AS empresa, cc.razon_social AS receptor, cc.rfc,
             fp.forma_pago, mp.metodo_pago, COALESCE(u.nombre, "AUTO") AS usuario' .
@@ -124,9 +149,6 @@ final class InvoiceRepository
         $hasNext = count($rows) > $perPage;
         if ($hasNext) {
             array_pop($rows);
-        }
-        if ($includeAssociatedPayments && $rows !== []) {
-            $rows = $this->withAssociatedPayments($rows);
         }
         return [
             'rows' => $rows, 'total' => count($rows), 'page' => $page,
@@ -140,48 +162,22 @@ final class InvoiceRepository
             '(SELECT p.id FROM pagos p WHERE p.id = f.id_pago' . $this->portal->scope('p.nombre') . ')';
     }
 
-    private function withAssociatedPayments(array $rows): array
-    {
-        $invoiceIds = array_map('intval', array_column($rows, 'id'));
-        $placeholders = implode(',', array_fill(0, count($invoiceIds), '?'));
-        $scope = $this->portal?->scope('p.nombre') ?? '';
-        $payments = [];
-        $query = $this->pdo->prepare("SELECT r.id_factura, p.id AS id_pago FROM relacion_factura_pago r
-            INNER JOIN pagos p ON p.id = r.id_pago WHERE r.id_factura IN ({$placeholders}){$scope}");
-        $query->execute($invoiceIds);
-        foreach ($query->fetchAll() as $payment) {
-            $payments[(int) $payment['id_factura']][(int) $payment['id_pago']] = true;
-        }
-
-        foreach ($rows as &$row) {
-            $ids = $payments[(int) $row['id']] ?? [];
-            $directPaymentId = (int) $row['id_pago'];
-            if ($directPaymentId > 0) {
-                $ids[$directPaymentId] = true;
-            }
-            $row['associated_payment_ids'] = array_keys($ids);
-            sort($row['associated_payment_ids'], SORT_NUMERIC);
-        }
-        unset($row);
-        return $rows;
-    }
-
     public function exportRows(
         string $search,
         string $dateFrom = '',
         string $dateTo = '',
         bool $pendingStampOnly = false,
         bool $automaticOnly = false,
-        bool $withoutPaymentOnly = false
+        string $paymentStatus = ''
     ): array
     {
-        if (!$pendingStampOnly && !$automaticOnly && !$withoutPaymentOnly && $search === '' && $dateFrom === '' && $dateTo === '') {
+        if (!$pendingStampOnly && !$automaticOnly && $paymentStatus === '' && $search === '' && $dateFrom === '' && $dateTo === '') {
             $today = new \DateTimeImmutable('today');
             $dateFrom = $today->modify('-9 days')->format('Y-m-d');
             $dateTo = $today->format('Y-m-d');
         }
 
-        return $this->page($search, 1, 10000, $dateFrom, $dateTo, $pendingStampOnly, $automaticOnly, withoutPaymentOnly: $withoutPaymentOnly)['rows'];
+        return $this->page($search, 1, 10000, $dateFrom, $dateTo, $pendingStampOnly, $automaticOnly, $paymentStatus)['rows'];
     }
 
     private static function numericSearchValue(string $value): ?float

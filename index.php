@@ -274,7 +274,14 @@ $invoiceReconciliationDay = $invoiceView === 'create' && is_string($_GET['reconc
     ? $_GET['reconciliation_day'] : null;
 $invoicePendingOnly = $invoiceView === 'list' && ($_GET['pending'] ?? '') === '1';
 $invoiceAutomaticOnly = $invoiceView === 'list' && ($_GET['automatic'] ?? '') === '1';
-$invoiceWithoutPaymentOnly = $invoiceView === 'list' && ($_GET['without_payment'] ?? '') === '1';
+$invoicePaymentStates = [
+    'settled' => 'Facturas liquidadas',
+    'pending' => 'Facturas pendientes',
+    'no_payments' => 'Facturas sin pagos',
+];
+$requestedPaymentStatus = $_GET['payment_status'] ?? (($_GET['without_payment'] ?? '') === '1' ? 'no_payments' : '');
+$invoicePaymentStatus = $invoiceView === 'list' && in_array($requestedPaymentStatus, array_keys($invoicePaymentStates), true)
+    ? $requestedPaymentStatus : '';
 $complementView = (string) ($_GET['complement'] ?? '');
 $complementModule = in_array($complementView, ['list', 'create', 'detail'], true);
 $canIssueFiscalDocuments = $clientPortal === null || $clientPortal->companies() !== [];
@@ -389,7 +396,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'GET' && ($_GET['export'] ?? '') === 'xlsx'
         $search = mb_substr(trim((string) ($_GET['q'] ?? '')), 0, 160);
         [$dateFrom, $dateTo] = filter_date_range($_GET['from'] ?? '', $_GET['to'] ?? '');
         if ($invoiceModule) {
-            $sourceRows = invoice_repository()->exportRows($search, $dateFrom, $dateTo, $invoicePendingOnly, $invoiceAutomaticOnly, $invoiceWithoutPaymentOnly);
+            $sourceRows = invoice_repository()->exportRows($search, $dateFrom, $dateTo, $invoicePendingOnly, $invoiceAutomaticOnly, $invoicePaymentStatus);
             $headers = [
                 'id' => 'ID', 'fecha' => 'Fecha', 'serie' => 'Serie', 'folio' => 'Folio',
                 'uuid' => 'UUID', 'empresa' => 'Empresa emisora', 'cliente' => 'Cliente',
@@ -2001,15 +2008,15 @@ $passkeys = $securityModule ? passkey_repository()->publicCredentialsForUser(cur
             [$invoiceFrom, $invoiceTo] = filter_date_range($_GET['from'] ?? '', $_GET['to'] ?? '');
             $invoiceResult = invoice_repository()->page(
                 $invoiceSearch, $invoicePage, 25, $invoiceFrom, $invoiceTo, $invoicePendingOnly, $invoiceAutomaticOnly,
-                includeAssociatedPayments: true, withoutPaymentOnly: $invoiceWithoutPaymentOnly
+                paymentStatus: $invoicePaymentStatus
             );
-            $invoicePendingCount = invoice_repository()->countPendingStamp($invoiceSearch, $invoiceFrom, $invoiceTo, $invoiceAutomaticOnly, $invoiceWithoutPaymentOnly);
+            $invoicePendingCount = invoice_repository()->countPendingStamp($invoiceSearch, $invoiceFrom, $invoiceTo, $invoiceAutomaticOnly, $invoicePaymentStatus);
             $invoiceFilters = ['invoice' => 'list', 'q' => $invoiceSearch, 'from' => $invoiceFrom, 'to' => $invoiceTo,
                 'pending' => $invoicePendingOnly ? '1' : null, 'automatic' => $invoiceAutomaticOnly ? '1' : null,
-                'without_payment' => $invoiceWithoutPaymentOnly ? '1' : null];
+                'payment_status' => $invoicePaymentStatus ?: null];
             $invoiceToggleFilters = array_replace($invoiceFilters, ['pending' => $invoicePendingOnly ? null : '1']);
             $invoiceToggleAutomatic = array_replace($invoiceFilters, ['automatic' => $invoiceAutomaticOnly ? null : '1']);
-            $invoiceToggleWithoutPayment = array_replace($invoiceFilters, ['without_payment' => $invoiceWithoutPaymentOnly ? null : '1']);
+            $invoiceClearPaymentStatus = array_replace($invoiceFilters, ['payment_status' => null]);
             $invoiceClearSearch = array_replace($invoiceFilters, ['q' => null, 'from' => null, 'to' => null]);
             ?>
             <section class="report-intro"><p>Facturas guardadas en la tabla original, con emisor, receptor, relación de pago y estado fiscal.</p></section>
@@ -2028,29 +2035,34 @@ $passkeys = $securityModule ? passkey_repository()->publicCredentialsForUser(cur
                         <input type="hidden" name="invoice" value="list">
                         <?php if ($invoicePendingOnly): ?><input type="hidden" name="pending" value="1"><?php endif; ?>
                         <?php if ($invoiceAutomaticOnly): ?><input type="hidden" name="automatic" value="1"><?php endif; ?>
-                        <?php if ($invoiceWithoutPaymentOnly): ?><input type="hidden" name="without_payment" value="1"><?php endif; ?>
+                        <fieldset class="movement-segment-filter">
+                            <legend>Saldo de la factura</legend>
+                            <div class="movement-document-segments">
+                                <?php foreach ($invoicePaymentStates as $paymentState => $paymentLabel): ?>
+                                    <label>
+                                        <input type="radio" name="payment_status" value="<?= e($paymentState) ?>" <?= $invoicePaymentStatus === $paymentState ? 'checked' : '' ?>>
+                                        <span><?= e($paymentLabel) ?></span>
+                                    </label>
+                                <?php endforeach; ?>
+                            </div>
+                        </fieldset>
                         <input type="search" name="q" value="<?= e($invoiceSearch) ?>" placeholder="Folio, UUID, cliente o monto…" aria-label="Buscar facturas">
                         <label><span>Desde</span><input type="date" name="from" value="<?= e($invoiceFrom) ?>"></label>
                         <label><span>Hasta</span><input type="date" name="to" value="<?= e($invoiceTo) ?>"></label>
                         <button class="button" type="submit">Filtrar</button>
                         <a class="button" href="?<?= e(http_build_query($invoiceToggleFilters)) ?>"><?= $invoicePendingOnly ? 'Quitar filtro de pendientes' : 'Ver facturas pendientes (' . number_format($invoicePendingCount) . ')' ?></a>
                         <a class="button<?= $invoiceAutomaticOnly ? ' primary' : '' ?>" href="?<?= e(http_build_query($invoiceToggleAutomatic)) ?>"><?= $invoiceAutomaticOnly ? 'Quitar filtro de automáticas' : 'Solo automáticas' ?></a>
-                        <a class="button<?= $invoiceWithoutPaymentOnly ? ' primary' : '' ?>" href="?<?= e(http_build_query($invoiceToggleWithoutPayment)) ?>"><?= $invoiceWithoutPaymentOnly ? 'Quitar filtro sin pago' : 'Sin pago asociado' ?></a>
+                        <?php if ($invoicePaymentStatus !== ''): ?><a class="button subtle" href="?<?= e(http_build_query($invoiceClearPaymentStatus)) ?>">Quitar filtro de saldo</a><?php endif; ?>
                         <a class="button" href="?<?= e(http_build_query($invoiceFilters + ['export' => 'xlsx'])) ?>">Exportar a Excel</a>
                         <?php if ($invoiceSearch !== '' || $invoiceFrom !== '' || $invoiceTo !== ''): ?><a class="button subtle" href="?<?= e(http_build_query($invoiceClearSearch)) ?>">Limpiar</a><?php endif; ?>
                     </form>
                 </div>
-                <div class="table-wrap"><table class="movement-table invoice-table document-table"><thead><tr><th>ID / folio</th><th>Emisor</th><th>Receptor</th><th>Pago</th><th>Pago asociado</th><th>Total</th><th>Fecha</th><th>Estado fiscal / acciones</th></tr></thead><tbody><?php foreach ($invoiceResult['rows'] as $row): ?><?php $invoiceStamped = trim((string) ($row['uuid'] ?? '')) !== ''; $canStampInvoice = $clientPortal === null || $clientPortal->canIssue((int) $row['company_id']); ?><tr data-record-row data-record-kind="invoice" data-record-id="<?= e($row['id']) ?>">
+                <div class="table-wrap"><table class="movement-table invoice-table document-table"><thead><tr><th>ID / folio</th><th>Emisor</th><th>Receptor</th><th>Pago</th><th>Saldo pendiente</th><th>Total</th><th>Fecha</th><th>Estado fiscal / acciones</th></tr></thead><tbody><?php foreach ($invoiceResult['rows'] as $row): ?><?php $invoiceStamped = trim((string) ($row['uuid'] ?? '')) !== ''; $canStampInvoice = $clientPortal === null || $clientPortal->canIssue((int) $row['company_id']); ?><tr data-record-row data-record-kind="invoice" data-record-id="<?= e($row['id']) ?>">
                     <td><span class="movement-cell-main">#<?= e($row['id']) ?></span><span class="movement-cell-secondary"><?= e(($row['serie'] ?? '') . ($row['folio'] ?? '')) ?></span></td>
                     <td><span class="movement-cell-main"><?= e($row['empresa']) ?></span><span class="movement-cell-secondary"><?= e($row['usuario']) ?></span></td>
                     <td><span class="movement-cell-main"><?= e($row['cliente']) ?></span><span class="movement-cell-secondary"><?= e($row['rfc']) ?> · <?= e($row['receptor']) ?></span></td>
                     <td><span class="movement-cell-main"><?= e($row['metodo_pago']) ?></span><span class="movement-cell-secondary"><?= e($row['forma_pago']) ?> · <?= e($row['status_pago']) ?></span></td>
-                    <td>
-                        <?php foreach ($row['associated_payment_ids'] as $associatedPaymentId): ?>
-                            <span class="movement-cell-main">#<?= e($associatedPaymentId) ?></span>
-                        <?php endforeach; ?>
-                        <?php if ($row['associated_payment_ids'] === []): ?>—<?php endif; ?>
-                    </td>
+                    <td><span class="movement-cell-main"><?= $row['payment_state'] === 'settled' ? 'Liquidada' : e(report_value($row['saldo_pendiente'], 'money')) ?></span></td>
                     <td><?= e(report_value($row['total_iva'], 'money')) ?></td>
                     <td><time class="movement-cell-main" datetime="<?= e($row['fecha']) ?>"><?= e(display_date($row['fecha'], true)) ?></time></td>
                     <td><span class="movement-cell-secondary"><?= e($row['uuid'] ?: ($row['status_error'] ?: '—')) ?></span>

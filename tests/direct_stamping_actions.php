@@ -9,7 +9,7 @@ if ($source === false) {
 
 $checks = [
     'columna de timbrado visible solo en complementos' => substr_count($source, '<th>Timbrar</th>') === 1,
-    'columna de pago asociado en facturas' => str_contains($source, '<th>Pago asociado</th>'),
+    'columna de saldo pendiente en facturas' => str_contains($source, '<th>Saldo pendiente</th>'),
     'acción directa para complementos' => str_contains($source, 'aria-label="Timbrar complemento #'),
     'acción contextual de facturas conservada' => str_contains($source, 'data-action-label="Timbrar factura"'),
     'acción contextual de complementos conservada' => str_contains($source, 'data-action-label="Timbrar complemento"'),
