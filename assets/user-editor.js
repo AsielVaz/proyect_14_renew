@@ -49,8 +49,13 @@
         .trim();
 
     const updateCount = () => {
-        const count = options.filter((option) => option.querySelector('input[type="checkbox"]')?.checked).length;
+        const count = options.filter((option) => option.classList.contains('is-selected')).length;
         counters.forEach((counter) => { counter.textContent = String(count); });
+    };
+
+    const updateOption = (option) => {
+        const selected = option.querySelector('input[type="radio"]:checked');
+        option.classList.toggle('is-selected', Boolean(selected && selected.value !== '0'));
     };
 
     const setVisible = (option, visible) => {
@@ -80,31 +85,22 @@
     };
 
     options.forEach((option) => {
-        const checkbox = option.querySelector('input[type="checkbox"]');
-        checkbox?.addEventListener('change', () => {
-            option.classList.toggle('is-selected', checkbox.checked);
+        option.addEventListener('change', () => {
+            updateOption(option);
             updateCount();
         });
     });
     search?.addEventListener('input', applySearch);
 
-    editor.querySelector('[data-user-companies="all"]')?.addEventListener('click', () => {
-        options.filter((option) => !option.hidden && !option.classList.contains('is-filtered-out')).forEach((option) => {
-            const checkbox = option.querySelector('input[type="checkbox"]');
-            if (checkbox) {
-                checkbox.checked = true;
-                option.classList.add('is-selected');
-            }
+    editor.querySelectorAll('[data-user-companies]').forEach((button) => {
+        button.addEventListener('click', () => {
+            const relation = button.dataset.userCompanies;
+            options.filter((option) => !option.hidden && !option.classList.contains('is-filtered-out')).forEach((option) => {
+                option.querySelector(`input[type="radio"][value="${relation}"]`).checked = true;
+                updateOption(option);
+            });
+            updateCount();
         });
-        updateCount();
-    });
-    editor.querySelector('[data-user-companies="none"]')?.addEventListener('click', () => {
-        options.forEach((option) => {
-            const checkbox = option.querySelector('input[type="checkbox"]');
-            if (checkbox) checkbox.checked = false;
-            option.classList.remove('is-selected');
-        });
-        updateCount();
     });
 
     updateCount();

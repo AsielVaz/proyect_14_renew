@@ -1073,7 +1073,7 @@ try {
                         $_POST,
                         $recordId,
                         $_FILES,
-                        is_array($_POST['company_ids'] ?? null) ? $_POST['company_ids'] : [],
+                        $_POST['company_relations'] ?? [],
                         current_operator_id()
                     )
                     : repository()->save($catalog, $_POST, $recordId, $_FILES);
@@ -2062,7 +2062,13 @@ $passkeys = $securityModule ? passkey_repository()->publicCredentialsForUser(cur
                     <td><span class="movement-cell-main"><?= e($row['empresa']) ?></span><span class="movement-cell-secondary"><?= e($row['usuario']) ?></span></td>
                     <td><span class="movement-cell-main"><?= e($row['cliente']) ?></span><span class="movement-cell-secondary"><?= e($row['rfc']) ?> · <?= e($row['receptor']) ?></span></td>
                     <td><span class="movement-cell-main"><?= e($row['metodo_pago']) ?></span><span class="movement-cell-secondary"><?= e($row['forma_pago']) ?> · <?= e($row['status_pago']) ?></span></td>
-                    <td><span class="movement-cell-main"><?= $row['payment_state'] === 'settled' ? 'Liquidada' : e(report_value($row['saldo_pendiente'], 'money')) ?></span></td>
+                    <td>
+                        <span class="movement-cell-main"><?= $row['payment_state'] === 'settled' ? 'Liquidada' : e(report_value($row['saldo_pendiente'], 'money')) ?></span>
+                        <?php $invoicePaymentCount = (int) $row['cantidad_pagos']; ?>
+                        <?php if ($invoicePaymentCount > 0): ?>
+                            <span class="movement-cell-secondary"><?= $invoicePaymentCount ?> <?= $invoicePaymentCount === 1 ? 'pago' : 'pagos' ?></span>
+                        <?php endif; ?>
+                    </td>
                     <td><?= e(report_value($row['total_iva'], 'money')) ?></td>
                     <td><time class="movement-cell-main" datetime="<?= e($row['fecha']) ?>"><?= e(display_date($row['fecha'], true)) ?></time></td>
                     <td><span class="movement-cell-secondary"><?= e($row['uuid'] ?: ($row['status_error'] ?: '—')) ?></span>
@@ -3010,6 +3016,8 @@ $passkeys = $securityModule ? passkey_repository()->publicCredentialsForUser(cur
             </div>
             <?php
             $isUserEditor = $key === 'usuarios';
+            $companyRelationLabels = [1 => 'Facturación particular', 2 => 'Facturación proveedor', 0 => 'Sin relación'];
+            $linkedCompanyCount = count(array_filter($userCompanyOptions, static fn (array $company): bool => $company['tipo_rel'] !== 0));
             $catalogFormGroups = [];
             $catalogSectionDescriptions = $catalog['sections'] ?? [];
             $currentGroup = (string) (array_key_first($catalogSectionDescriptions) ?? 'Datos del registro');
@@ -3036,7 +3044,7 @@ $passkeys = $securityModule ? passkey_repository()->publicCredentialsForUser(cur
                         <button type="button" class="user-editor-tab" id="user-tab-billing" role="tab" aria-selected="false" aria-controls="user-panel-billing" tabindex="-1" data-user-tab="billing">
                             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16v14H4zM8 9h8m-8 4h5"/></svg>
                             <span>Características de facturación</span>
-                            <strong data-user-company-count><?= count(array_filter($userCompanyOptions, static fn (array $company): bool => (int) $company['selected'] === 1)) ?></strong>
+                            <strong data-user-company-count><?= $linkedCompanyCount ?></strong>
                         </button>
                     </div>
                     <section class="user-editor-panel is-active" id="user-panel-data" role="tabpanel" aria-labelledby="user-tab-data" data-user-panel="data">
@@ -3108,9 +3116,9 @@ $passkeys = $securityModule ? passkey_repository()->publicCredentialsForUser(cur
                         <header class="user-company-heading">
                             <div>
                                 <h3>Empresas disponibles para facturación</h3>
-                                <p>Selecciona las razones sociales que este usuario podrá utilizar en los flujos de facturación.</p>
+                                <p>Elige el tipo de relación de facturación para cada empresa.</p>
                             </div>
-                            <span><strong data-user-company-summary><?= count(array_filter($userCompanyOptions, static fn (array $company): bool => (int) $company['selected'] === 1)) ?></strong> seleccionadas</span>
+                            <span><strong data-user-company-summary><?= $linkedCompanyCount ?></strong> con relación</span>
                         </header>
                         <div class="user-company-toolbar">
                             <label class="user-company-search">
@@ -3118,19 +3126,31 @@ $passkeys = $securityModule ? passkey_repository()->publicCredentialsForUser(cur
                                 <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6"/><path d="m16 16 4 4"/></svg>
                                 <input type="search" placeholder="Buscar por razón social o RFC…" autocomplete="off" data-user-company-search>
                             </label>
-                            <div class="user-company-actions">
-                                <button type="button" class="button" data-user-companies="all">Seleccionar visibles</button>
-                                <button type="button" class="button" data-user-companies="none">Limpiar selección</button>
+                            <div class="user-company-actions" role="group" aria-label="Cambiar empresas visibles">
+                                <span>Aplicar a visibles</span>
+                                <?php foreach ($companyRelationLabels as $relationType => $relationLabel): ?>
+                                    <button type="button" class="button" data-user-companies="<?= $relationType ?>"><?= e($relationLabel) ?></button>
+                                <?php endforeach; ?>
                             </div>
                         </div>
                         <div class="user-company-grid" data-user-company-grid>
                             <?php foreach ($userCompanyOptions as $company): ?>
-                                <?php $companySelected = (int) $company['selected'] === 1; ?>
-                                <label class="user-company-option<?= $companySelected ? ' is-selected' : '' ?>" data-user-company-option data-company-search="<?= e(mb_strtolower(trim($company['razon'] . ' ' . $company['rfc']))) ?>">
-                                    <input type="checkbox" name="company_ids[]" value="<?= e($company['id']) ?>" <?= $companySelected ? 'checked' : '' ?>>
-                                    <span class="user-company-check" aria-hidden="true"><svg viewBox="0 0 16 16"><path d="m3 8 3 3 7-7"/></svg></span>
-                                    <span class="user-company-copy"><strong><?= e($company['razon']) ?></strong><small><?= e($company['rfc'] !== '' ? $company['rfc'] : 'RFC no registrado') ?></small></span>
-                                </label>
+                                <div class="user-company-option<?= $company['tipo_rel'] !== 0 ? ' is-selected' : '' ?>" data-user-company-option data-company-search="<?= e(mb_strtolower(trim($company['razon'] . ' ' . $company['rfc']))) ?>">
+                                    <div class="user-company-copy" id="billing-company-<?= e($company['id']) ?>">
+                                        <strong><?= e($company['razon']) ?></strong>
+                                        <small><?= e($company['rfc'] !== '' ? $company['rfc'] : 'RFC no registrado') ?></small>
+                                    </div>
+                                    <fieldset class="movement-segment-filter" aria-labelledby="billing-company-<?= e($company['id']) ?>">
+                                        <div class="movement-document-segments">
+                                            <?php foreach ($companyRelationLabels as $relationType => $relationLabel): ?>
+                                                <label>
+                                                    <input type="radio" name="company_relations[<?= e($company['id']) ?>]" value="<?= $relationType ?>" <?= $company['tipo_rel'] === $relationType ? 'checked' : '' ?>>
+                                                    <span><?= e($relationLabel) ?></span>
+                                                </label>
+                                            <?php endforeach; ?>
+                                        </div>
+                                    </fieldset>
+                                </div>
                             <?php endforeach; ?>
                         </div>
                         <p class="empty user-company-empty" data-user-company-empty <?= $userCompanyOptions !== [] ? 'hidden' : '' ?>>No hay empresas que coincidan con la búsqueda.</p>
@@ -5887,7 +5907,7 @@ $passkeys = $securityModule ? passkey_repository()->publicCredentialsForUser(cur
 <script src="assets/transfer.js"></script>
 <script src="assets/apexcharts.js"></script>
 <script src="assets/statistics.js"></script>
-<?php if ($catalog && $key === 'usuarios' && $action === 'form'): ?><script src="assets/user-editor.js"></script><?php endif; ?>
+<?php if ($catalog && $key === 'usuarios' && $action === 'form'): ?><script src="<?= e(versioned_asset('assets/user-editor.js')) ?>"></script><?php endif; ?>
 <?php if ($bankingModule): ?><script src="assets/banking-editor.js"></script><?php endif; ?>
 <?php if ($securityModule): ?><script src="assets/passkeys.js"></script><?php endif; ?>
 </body>

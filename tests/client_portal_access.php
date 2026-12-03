@@ -185,7 +185,8 @@ $pdo->exec("INSERT INTO facturas (id, nombre, razon, fecha, id_clave_corta, meto
            (214,101,11,'2026-11-10',51,2,100)");
 $pdo->exec("INSERT INTO facturas_complementos (id, nombre, razon, status) VALUES (499,101,11,'Cancelado')");
 $pdo->exec("INSERT INTO facturar_rel_complementos (id_factura, id_complemento, monto)
-    VALUES (210,401,90), (211,401,110), (212,401,89.99), (213,401,110.01), (214,499,100)");
+    VALUES (210,401,90), (211,401,110), (212,401,40), (212,401,10), (212,402,39.99),
+           (212,499,0), (213,401,110.01), (214,499,100)");
 $assert($ids($invoice->page('', 1, paymentStatus: 'pending')['rows']) === [213, 212],
     'El filtro Pendientes conserva las diferencias fuera de la tolerancia.');
 $balances = array_column($invoice->page('', 1)['rows'], null, 'id');
@@ -193,5 +194,8 @@ $assert($balances[210]['payment_state'] === 'settled' && $balances[211]['payment
     && (float) $balances[212]['saldo_pendiente'] === 10.01 && (float) $balances[213]['saldo_pendiente'] === -10.01
     && $balances[214]['payment_state'] === 'no_payments',
     'La tolerancia incluye ±10 pesos y los complementos cancelados no abonan.');
+$assert((int) $balances[210]['cantidad_pagos'] === 1 && (int) $balances[212]['cantidad_pagos'] === 2
+    && (int) $balances[214]['cantidad_pagos'] === 0 && (int) $staffBalances[$invoiceId]['cantidad_pagos'] === 0,
+    'El listado cuenta los complementos distintos sin cancelar de las PPD pendientes y liquidadas.');
 
 echo "client_portal_access: ok\n";

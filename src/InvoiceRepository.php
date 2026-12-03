@@ -84,7 +84,8 @@ final class InvoiceRepository
                 INNER JOIN pagos p ON p.id = r.id_pago WHERE r.id_factura > 0{$scope}
             ) linked_payment ON linked_payment.id_factura = f.id
             LEFT JOIN (
-                SELECT r.id_factura, SUM(r.monto) AS total_pagado
+                SELECT r.id_factura, SUM(r.monto) AS total_pagado,
+                    COUNT(DISTINCT r.id_complemento) AS cantidad_pagos
                 FROM facturar_rel_complementos r
                 INNER JOIN facturas_complementos fc ON fc.id = r.id_complemento
                 WHERE COALESCE(fc.status, '') <> 'Cancelado'
@@ -140,6 +141,7 @@ final class InvoiceRepository
             f.status, f.status_error, f.status_pago, ' . $paymentId . ' AS id_pago, f.metodo_pago AS method_id,
             f.nombre AS client_id, f.razon AS company_id, f.id_clave_corta AS receiver_id,
             ' . $pendingBalance . ' AS saldo_pendiente, ' . $paymentState . ' AS payment_state,
+            CASE WHEN f.metodo_pago = 2 THEN COALESCE(pagos_factura.cantidad_pagos, 0) ELSE 0 END AS cantidad_pagos,
             c.nombre AS cliente, c.correo AS cliente_correo,
             e.razon AS empresa, cc.razon_social AS receptor, cc.rfc,
             fp.forma_pago, mp.metodo_pago, COALESCE(u.nombre, "AUTO") AS usuario' .

@@ -25,6 +25,7 @@ try {
         id INT NOT NULL AUTO_INCREMENT PRIMARY KEY,
         id_usuario INT NOT NULL,
         id_empresa INT NOT NULL,
+        tipo_rel INT NULL,
         usuario_crea INT NULL,
         fecha_crea DATETIME NULL,
         UNIQUE KEY uq_usuario_empresa (id_usuario, id_empresa)
@@ -39,29 +40,42 @@ try {
         'fields' => ['nombre' => ['type' => 'text', 'label' => 'Nombre', 'required' => true]],
     ];
     $repository = new CatalogRepository($pdo);
-    $userId = $repository->saveUserWithCompanies($catalog, ['nombre' => 'Usuario'], null, [], ['1', '2'], 99);
+    $userId = $repository->saveUserWithCompanies($catalog, ['nombre' => 'Usuario'], null, [], [1 => '1', 2 => '2', 3 => '0'], 99);
 
-    $relations = $pdo->query("SELECT id_empresa, usuario_crea FROM cliente_empresa WHERE id_usuario = {$userId} ORDER BY id_empresa")->fetchAll();
+    $relations = $pdo->query("SELECT id_empresa, tipo_rel, usuario_crea FROM cliente_empresa WHERE id_usuario = {$userId} ORDER BY id_empresa")->fetchAll();
     $assert(array_column($relations, 'id_empresa') === [1, 2], 'Debe guardar todas las empresas seleccionadas.');
+    $assert(array_column($relations, 'tipo_rel') === [1, 2], 'Guarda el tipo particular o proveedor y omite las empresas sin relación.');
     $assert(array_unique(array_column($relations, 'usuario_crea')) === [99], 'Debe registrar al operador que creó la relación.');
 
     $companyTwoRelation = (int) $pdo->query(
         "SELECT id FROM cliente_empresa WHERE id_usuario = {$userId} AND id_empresa = 2"
     )->fetchColumn();
-    $repository->saveUserWithCompanies($catalog, ['nombre' => 'Usuario actualizado'], $userId, [], ['2', '3'], 100);
-    $relations = $pdo->query("SELECT id, id_empresa FROM cliente_empresa WHERE id_usuario = {$userId} ORDER BY id_empresa")->fetchAll();
+    $repository->saveUserWithCompanies($catalog, ['nombre' => 'Usuario actualizado'], $userId, [], [1 => '0', 2 => '1', 3 => '2'], 100);
+    $relations = $pdo->query("SELECT id, id_empresa, tipo_rel, usuario_crea FROM cliente_empresa WHERE id_usuario = {$userId} ORDER BY id_empresa")->fetchAll();
     $assert(array_column($relations, 'id_empresa') === [2, 3], 'Debe agregar y retirar relaciones según la nueva selección.');
-    $assert((int) $relations[0]['id'] === $companyTwoRelation, 'Debe conservar las relaciones que continúan seleccionadas.');
+    $assert(array_column($relations, 'tipo_rel') === [1, 2] && (int) $relations[0]['id'] === $companyTwoRelation
+        && (int) $relations[0]['usuario_crea'] === 99, 'Cambiar el tipo debe conservar la relación y su creador.');
 
+    $pdo->exec("UPDATE cliente_empresa SET tipo_rel = NULL WHERE id_usuario = {$userId} AND id_empresa = 2");
     $options = $repository->userCompanyOptions($userId);
-    $selected = array_column(array_filter($options, static fn (array $row): bool => $row['selected'] === 1), 'id');
-    $assert($selected === [2, 3], 'La edición debe recuperar las empresas ya relacionadas.');
+    $assert(array_column($options, 'tipo_rel', 'id') === [2 => 1, 3 => 2, 1 => 0],
+        'La edición recupera los tipos y muestra las relaciones históricas como facturación particular.');
+    $repository->saveUserWithCompanies($catalog, ['nombre' => 'Usuario actualizado'], $userId, [], [2 => '1'], 100);
+    $assert((int) $pdo->query("SELECT tipo_rel FROM cliente_empresa WHERE id = {$companyTwoRelation}")->fetchColumn() === 1
+        && array_column($repository->userCompanyOptions($userId), 'tipo_rel', 'id')[3] === 2,
+        'Guardar una relación histórica asigna el tipo elegido y preserva las empresas omitidas.');
 
     try {
-        $repository->saveUserWithCompanies($catalog, ['nombre' => 'Cambio inválido'], $userId, [], ['999'], 100);
+        $repository->saveUserWithCompanies($catalog, ['nombre' => 'Cambio inválido'], $userId, [], [999 => '1'], 100);
         throw new RuntimeException('Una empresa inexistente debió rechazarse.');
     } catch (RuntimeException $exception) {
         $assert(str_contains($exception->getMessage(), 'ya no existen'), 'Debe explicar la selección inválida.');
+    }
+    try {
+        $repository->saveUserWithCompanies($catalog, ['nombre' => 'Cambio inválido'], $userId, [], [2 => '3'], 100);
+        throw new RuntimeException('El tipo de relación inválido debió rechazarse.');
+    } catch (RuntimeException $exception) {
+        $assert(str_contains($exception->getMessage(), 'tipo de relación no válido'), 'Debe rechazar un tipo fuera de las tres opciones.');
     }
     $name = $pdo->query("SELECT nombre FROM usuarios WHERE id = {$userId}")->fetchColumn();
     $assert($name === 'Usuario actualizado', 'Un error de empresas debe revertir también la edición del usuario.');
@@ -69,7 +83,8 @@ try {
     $view = file_get_contents(dirname(__DIR__) . '/index.php');
     $script = file_get_contents(dirname(__DIR__) . '/assets/user-editor.js');
     $assert(is_string($view) && str_contains($view, 'Características de facturación')
-        && str_contains($view, 'name="company_ids[]"'), 'La edición debe mostrar la pestaña y sus casillas de empresas.');
+        && str_contains($view, 'name="company_relations[') && str_contains($view, 'Facturación proveedor'),
+        'La edición debe mostrar la pestaña y el selector de tipo por empresa.');
     $assert(is_string($script) && str_contains($script, "[data-user-tab]")
         && str_contains($script, "[data-user-company-search]"), 'La interfaz debe controlar pestañas y búsqueda de empresas.');
 } finally {
