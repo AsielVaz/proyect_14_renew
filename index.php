@@ -2976,8 +2976,7 @@ $passkeys = $securityModule ? passkey_repository()->publicCredentialsForUser(cur
                     <span>Saldo STP Umbrella (API)</span>
                     <strong><?= e(report_value($dashboardOverview['stpUmbrellaBalance'], 'money')) ?></strong>
                     <small><?= !empty($dashboardOverview['stpUmbrellaUpdatedAt']) ? 'Actualizado ' . e(display_date($dashboardOverview['stpUmbrellaUpdatedAt'], true)) : 'Sin actualización registrada' ?></small>
-                    <small>Saldo banco 166 <b><?= e(report_value($dashboardOverview['stpUmbrellaBankBalance'], 'money')) ?></b></small>
-                    <small>Diferencia (API menos banco) <b><?= e(report_value($dashboardOverview['stpUmbrellaBalanceDifference'], 'money')) ?></b></small>
+                    <small>Diferencia <b><?= e(report_value($dashboardOverview['stpUmbrellaBalanceDifference'], 'money')) ?></b></small>
                 </div>
             </article>
             <article class="summary-card summary-card-stp">
