@@ -138,7 +138,8 @@ final class DashboardRepository
             CROSS JOIN (
                 SELECT COALESCE(SUM(deposito), 0) - COALESCE(SUM(retiro), 0) AS captured_balance,
                     COALESCE(SUM(CASE WHEN cuenta = 0 THEN deposito ELSE 0 END), 0)
-                    - COALESCE(SUM(CASE WHEN cuenta = 0 THEN retiro ELSE 0 END), 0) AS without_account
+                    - COALESCE(SUM(CASE WHEN cuenta = 0 THEN retiro ELSE 0 END), 0) AS without_account,
+                    SUM(CASE WHEN cuenta = 166 THEN COALESCE(deposito, 0) - COALESCE(retiro, 0) END) AS stp_umbrella_bank_balance
                 FROM captura_edo_cta
             ) capture_summary
             CROSS JOIN (
@@ -146,7 +147,7 @@ final class DashboardRepository
             ) exchange_summary
             CROSS JOIN (
                 SELECT
-                    COALESCE((SELECT saldo FROM stp_saldos_umbrella ORDER BY id DESC LIMIT 1), 0) AS stp_umbrella_balance,
+                    (SELECT saldo FROM stp_saldos_umbrella ORDER BY id DESC LIMIT 1) AS stp_umbrella_balance,
                     (SELECT fecha FROM stp_saldos_umbrella ORDER BY id DESC LIMIT 1) AS stp_umbrella_updated_at,
                     (SELECT saldo FROM stp_saldos_codigo ORDER BY id DESC LIMIT 1) AS stp_codigo_balance,
                     (SELECT fecha FROM stp_saldos_codigo ORDER BY id DESC LIMIT 1) AS stp_codigo_updated_at
@@ -157,14 +158,20 @@ final class DashboardRepository
         $pendingBalance = (float) ($summary['deposits'] ?? 0) - (float) ($summary['withdrawals'] ?? 0)
             + (((float) ($summary['dollar_deposits'] ?? 0) - (float) ($summary['dollar_withdrawals'] ?? 0)) * (float) ($summary['exchange_rate'] ?? 0))
             + (float) ($summary['without_reference'] ?? 0) + (float) ($summary['without_account'] ?? 0);
+        $stpUmbrellaBalance = isset($summary['stp_umbrella_balance']) ? (float) $summary['stp_umbrella_balance'] : null;
+        $stpUmbrellaBankBalance = isset($summary['stp_umbrella_bank_balance']) ? (float) $summary['stp_umbrella_bank_balance'] : null;
 
         return [
             'wallets' => (int) ($summary['wallets'] ?? 0),
             'walletBalance' => (float) ($summary['wallet_balance'] ?? 0),
             'walletPending' => (float) ($summary['wallet_pending'] ?? 0),
             'internalBalance' => (float) ($summary['internal_balance'] ?? 0),
-            'stpUmbrellaBalance' => (float) ($summary['stp_umbrella_balance'] ?? 0),
+            'stpUmbrellaBalance' => $stpUmbrellaBalance,
             'stpUmbrellaUpdatedAt' => $summary['stp_umbrella_updated_at'] ?? null,
+            'stpUmbrellaBankBalance' => $stpUmbrellaBankBalance,
+            'stpUmbrellaBalanceDifference' => $stpUmbrellaBalance !== null && $stpUmbrellaBankBalance !== null
+                ? round($stpUmbrellaBalance - $stpUmbrellaBankBalance, 2)
+                : null,
             'stpCodigoBalance' => (float) ($summary['stp_codigo_balance'] ?? 0),
             'stpCodigoUpdatedAt' => $summary['stp_codigo_updated_at'] ?? null,
             'pendingCount' => (int) ($summary['pending_count'] ?? 0),

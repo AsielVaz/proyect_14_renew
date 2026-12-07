@@ -13,6 +13,11 @@ if (isset($_GET['cron'])) {
     handle_cron_endpoint((string) $_GET['cron']);
 }
 
+if (isset($_GET['stp_cep_pdf'])) {
+    require __DIR__ . '/src/cron.php';
+    handle_stp_cep_download();
+}
+
 if (isset($_GET['chat_api'])) {
     auth_validate_session();
     require __DIR__ . '/src/chat.php';
@@ -2967,7 +2972,13 @@ $passkeys = $securityModule ? passkey_repository()->publicCredentialsForUser(cur
         <section class="dashboard-summary dashboard-summary-stp" aria-label="Saldos STP">
             <article class="summary-card summary-card-stp">
                 <span class="summary-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 10h16M6 10v8m4-8v8m4-8v8m4-8v8M3 18h18M12 3l9 5H3l9-5Z"/></svg></span>
-                <div><span>Saldo STP Umbrella</span><strong><?= e(report_value($dashboardOverview['stpUmbrellaBalance'], 'money')) ?></strong><small><?= !empty($dashboardOverview['stpUmbrellaUpdatedAt']) ? 'Actualizado ' . e(display_date($dashboardOverview['stpUmbrellaUpdatedAt'], true)) : 'Sin actualización registrada' ?></small></div>
+                <div>
+                    <span>Saldo STP Umbrella (API)</span>
+                    <strong><?= e(report_value($dashboardOverview['stpUmbrellaBalance'], 'money')) ?></strong>
+                    <small><?= !empty($dashboardOverview['stpUmbrellaUpdatedAt']) ? 'Actualizado ' . e(display_date($dashboardOverview['stpUmbrellaUpdatedAt'], true)) : 'Sin actualización registrada' ?></small>
+                    <small>Saldo banco 166 <b><?= e(report_value($dashboardOverview['stpUmbrellaBankBalance'], 'money')) ?></b></small>
+                    <small>Diferencia (API menos banco) <b><?= e(report_value($dashboardOverview['stpUmbrellaBalanceDifference'], 'money')) ?></b></small>
+                </div>
             </article>
             <article class="summary-card summary-card-stp">
                 <span class="summary-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 10h16M6 10v8m4-8v8m4-8v8m4-8v8M3 18h18M12 3l9 5H3l9-5Z"/></svg></span>

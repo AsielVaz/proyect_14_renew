@@ -21,7 +21,7 @@ final class MovementNotificationService
     {
         $this->transport = $transport !== null
             ? Closure::fromCallable($transport)
-            : Closure::fromCallable([$this, 'sendWithMandrill']);
+            : self::sendWithMandrill(...);
     }
 
     /**
@@ -419,9 +419,9 @@ final class MovementNotificationService
     }
 
     /** @param array<string, mixed> $message
-     *  @return array{accepted: bool, message: string, provider_ids: list<string>}
+     *  @return array{accepted: bool, message: string, provider_ids: list<string>, accepted_recipients: list<string>}
      */
-    private function sendWithMandrill(array $message): array
+    public static function sendWithMandrill(array $message): array
     {
         $key = trim(env_value('MANDRILL_API_KEY', ''));
         if ($key === '') {
@@ -444,6 +444,7 @@ final class MovementNotificationService
                 'preserve_recipients' => false,
                 'important' => false,
                 'track_opens' => true,
+                ...(isset($message['attachments']) ? ['attachments' => $message['attachments']] : []),
             ],
             'async' => false,
         ], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR);
@@ -471,10 +472,15 @@ final class MovementNotificationService
         }
 
         $accepted = 0;
+        $acceptedRecipients = [];
         $providerIds = [];
         foreach ($decoded as $recipient) {
             if (is_array($recipient) && in_array(strtolower((string) ($recipient['status'] ?? '')), ['sent', 'queued', 'scheduled'], true)) {
                 ++$accepted;
+                $email = strtolower(trim((string) ($recipient['email'] ?? '')));
+                if ($email !== '') {
+                    $acceptedRecipients[] = $email;
+                }
                 if (trim((string) ($recipient['_id'] ?? '')) !== '') {
                     $providerIds[] = (string) $recipient['_id'];
                 }
@@ -484,6 +490,7 @@ final class MovementNotificationService
             'accepted' => $accepted > 0,
             'message' => $accepted > 0 ? 'Correo aceptado.' : 'Ningún destinatario fue aceptado por el proveedor.',
             'provider_ids' => $providerIds,
+            'accepted_recipients' => $acceptedRecipients,
         ];
     }
 

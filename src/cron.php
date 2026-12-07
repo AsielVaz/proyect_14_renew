@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 use App\MovementNotificationService;
 use App\ShortKeyLiveDocumentService;
+use App\StpCepNotificationService;
 
 function handle_cron_endpoint(string $endpoint): never
 {
@@ -11,7 +12,7 @@ function handle_cron_endpoint(string $endpoint): never
     header('Cache-Control: no-store, no-cache, must-revalidate, max-age=0');
     header('X-Robots-Tag: noindex, nofollow, noarchive');
 
-    if (!in_array($endpoint, ['notificar-movimientos', 'actualizar-documentos-vivos'], true)) {
+    if (!in_array($endpoint, ['notificar-movimientos', 'actualizar-documentos-vivos', 'notificar-cep-stp'], true)) {
         http_response_code(404);
         echo json_encode(['ok' => false, 'message' => 'Cron no disponible.'], JSON_UNESCAPED_UNICODE);
         exit;
@@ -23,14 +24,18 @@ function handle_cron_endpoint(string $endpoint): never
         exit;
     }
 
-    $tokenVariable = $endpoint === 'actualizar-documentos-vivos'
-        ? 'SHORT_KEY_LIVE_DOCUMENTS_CRON_TOKEN'
-        : 'MOVEMENT_NOTIFICATION_CRON_TOKEN';
+    $tokenVariable = match ($endpoint) {
+        'actualizar-documentos-vivos' => 'SHORT_KEY_LIVE_DOCUMENTS_CRON_TOKEN',
+        'notificar-cep-stp' => 'STP_CEP_CRON_TOKEN',
+        default => 'MOVEMENT_NOTIFICATION_CRON_TOKEN',
+    };
     $configuredToken = trim(env_value(
         $tokenVariable,
         $endpoint === 'actualizar-documentos-vivos' ? env_value('MOVEMENT_NOTIFICATION_CRON_TOKEN', '') : ''
     ));
-    $providedToken = trim((string) ($_GET['token'] ?? ''));
+    $providedToken = trim((string) ($endpoint === 'notificar-cep-stp'
+        ? ($_SERVER['HTTP_X_CRON_TOKEN'] ?? '')
+        : ($_GET['token'] ?? '')));
     if ($configuredToken === '' || strlen($configuredToken) < 32 || str_starts_with($configuredToken, 'replace_with_')) {
         http_response_code(503);
         echo json_encode(['ok' => false, 'message' => 'El cron no está configurado.'], JSON_UNESCAPED_UNICODE);
@@ -51,11 +56,11 @@ function handle_cron_endpoint(string $endpoint): never
     }
 
     try {
-        if ($endpoint === 'actualizar-documentos-vivos') {
-            $result = (new ShortKeyLiveDocumentService(db()))->run();
-        } else {
-            $result = (new MovementNotificationService(db()))->run(new DateTimeImmutable('now'));
-        }
+        $result = match ($endpoint) {
+            'actualizar-documentos-vivos' => (new ShortKeyLiveDocumentService(db()))->run(),
+            'notificar-cep-stp' => (new StpCepNotificationService(db(), pdf_document_service()))->run(),
+            default => (new MovementNotificationService(db()))->run(new DateTimeImmutable('now')),
+        };
         if (!$result['ok']) {
             http_response_code(500);
         }
@@ -64,6 +69,35 @@ function handle_cron_endpoint(string $endpoint): never
         error_log('Cron ' . $endpoint . ': ' . $exception->getMessage());
         http_response_code(500);
         echo json_encode(['ok' => false, 'message' => 'No fue posible completar el cron. Revisa el log del servidor.'], JSON_UNESCAPED_UNICODE);
+    }
+    exit;
+}
+
+function handle_stp_cep_download(): never
+{
+    header('Cache-Control: private, no-store, max-age=0');
+    header('X-Robots-Tag: noindex, nofollow, noarchive');
+    $id = filter_input(INPUT_GET, 'stp_cep_pdf', FILTER_VALIDATE_INT) ?: 0;
+    $expires = filter_input(INPUT_GET, 'expires', FILTER_VALIDATE_INT) ?: 0;
+    $signature = is_string($_GET['signature'] ?? null) ? $_GET['signature'] : '';
+    if (($_SERVER['REQUEST_METHOD'] ?? 'GET') !== 'GET'
+        || !StpCepNotificationService::verifyReceiptLink($id, $expires, $signature)) {
+        http_response_code(404);
+        exit;
+    }
+    try {
+        $document = (new StpCepNotificationService(db(), pdf_document_service()))->receipt($id);
+        if ($document === null) {
+            http_response_code(404);
+            exit;
+        }
+        header('Content-Type: application/pdf');
+        header('Content-Disposition: attachment; filename="' . $document['filename'] . '"');
+        header('Content-Length: ' . strlen($document['bytes']));
+        echo $document['bytes'];
+    } catch (Throwable $exception) {
+        error_log('Descarga de comprobante SPEI #' . $id . ': ' . $exception->getMessage());
+        http_response_code(500);
     }
     exit;
 }

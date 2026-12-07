@@ -85,6 +85,61 @@ final class PdfDocumentService
         return ['bytes' => $pdf->Output('S'), 'filename' => $name];
     }
 
+    public function stpReceipt(array $row, string $cepUrl): array
+    {
+        $pdf = $this->document('Comprobante interno SPEI - Sistema 14');
+        $pdf->setFooterLabel('Sistema 14 · Comprobante interno SPEI');
+        $pdf->SetFillColor(...FiscalPdf::NAVY);
+        $pdf->roundRect(self::LEFT, 12, self::CONTENT, 36, 3, 'F');
+        $pdf->SetXY(self::LEFT + 7, 17);
+        $pdf->SetFont('Arial', 'B', 10);
+        $pdf->SetTextColor(...FiscalPdf::ORANGE);
+        $pdf->Cell(135, 6, 'SISTEMA 14');
+        $pdf->SetXY(self::LEFT + 7, 24);
+        $pdf->SetFont('Arial', 'B', 19);
+        $pdf->SetTextColor(255, 255, 255);
+        $pdf->Cell(174, 12, 'Comprobante interno SPEI');
+
+        $pdf->SetY(57);
+        $this->sectionLabel($pdf, 'Monto transferido');
+        $pdf->SetFont('Arial', 'B', 26);
+        $pdf->SetTextColor(...FiscalPdf::INK);
+        $pdf->Cell(143, 14, $this->money((float) $row['monto']) . ' MXN', 0, 1);
+        $this->drawQr($pdf, self::LEFT + 154, 53, 32, $cepUrl, 'CEP');
+
+        $pdf->SetY(91);
+        $execution = $this->stpReceiptDate((string) ($row['fecha_ejecucion'] ?? ''));
+        $creation = $this->stpReceiptDate((string) ($row['fecha_creacion'] ?? ''));
+        $this->twoColumnDetails($pdf, [
+            ['Banco origen', 'STP'],
+            ['Banco destino', (string) ($row['banco_destino'] ?: $row['institucion'] ?: '-')],
+            ['Beneficiario', (string) ($row['nombre'] ?: '-')],
+            ['Cuenta destino', (string) ($row['tarjeta'] ?: $row['clabe'] ?: '-')],
+        ]);
+        $this->twoColumnDetails($pdf, [
+            ['Referencia', (string) ($row['folio'] ?: '-')],
+            ['ID de transacción STP', (string) ($row['id_stp'] ?: '-')],
+            ['Fecha y hora de ejecución', $execution],
+            ['Fecha y hora de creación', $creation],
+        ]);
+        $this->sectionLabel($pdf, 'Concepto de pago');
+        $pdf->SetFont('Arial', '', 10);
+        $pdf->SetTextColor(...FiscalPdf::INK);
+        $pdf->MultiCell(self::CONTENT, 5, $pdf->encode((string) ($row['concepto'] ?: '-')));
+        $pdf->Ln(6);
+        $this->sectionLabel($pdf, 'Comprobante Electrónico de Pago');
+        $pdf->SetFont('Arial', 'U', 10);
+        $pdf->SetTextColor(...FiscalPdf::INK);
+        $pdf->Cell(self::CONTENT, 6, $pdf->encode('Consultar el CEP oficial en Banco de México'), 0, 1, 'L', false, $cepUrl);
+        return ['bytes' => $pdf->Output('S'), 'filename' => 'comprobante-spei-' . (int) $row['id'] . '.pdf'];
+    }
+
+    private function stpReceiptDate(string $value): string
+    {
+        $timestamp = $this->date($value) === '-' ? false : strtotime($value);
+        return $timestamp === false ? '-' : date('d/m/Y H:i:s', $timestamp);
+    }
+
     public function quotation(array $data): array
     {
         $concepts = is_array($data['concepts'] ?? null) ? $data['concepts'] : [];
@@ -656,7 +711,7 @@ final class PdfDocumentService
         $pdf->SetY($top + 57);
     }
 
-    private function drawQr(FiscalPdf $pdf, float $x, float $y, float $size, string $payload): void
+    private function drawQr(FiscalPdf $pdf, float $x, float $y, float $size, string $payload, string $fallbackLabel = 'QR SAT'): void
     {
         $pdf->SetFillColor(255, 255, 255);
         $pdf->Rect($x, $y, $size, $size, 'F');
@@ -666,7 +721,7 @@ final class PdfDocumentService
             $pdf->SetTextColor(...FiscalPdf::MUTED);
             $pdf->SetFont('Arial', 'B', 5.5);
             $pdf->SetXY($x, $y + 10);
-            $pdf->Cell($size, 4, 'QR SAT', 0, 0, 'C');
+            $pdf->Cell($size, 4, $fallbackLabel, 0, 0, 'C');
             return;
         }
         try {
