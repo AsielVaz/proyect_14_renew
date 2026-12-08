@@ -35,7 +35,7 @@ final class InvoiceRepository
         $where = 'WHERE f.razon <> 132';
         $where .= $this->portal?->scope('f.nombre') ?? '';
         if ($pendingStampOnly) {
-            $where .= ' AND f.sello_sat IS NULL';
+            $where .= " AND (f.sello_sat IS NULL OR LOWER(f.uuid) LIKE '%error%')";
             if ($dateFrom < self::PENDING_STAMP_START_DATE) {
                 $dateFrom = self::PENDING_STAMP_START_DATE;
             }

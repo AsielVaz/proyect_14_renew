@@ -76,6 +76,16 @@ try {
         'El contador exacto debe ser independiente de la paginación.');
     $assert($repository->countPendingStamp('F-103', '2026-11-30', '2026-11-30', automaticOnly: true) === 1,
         'El contador debe conservar la búsqueda y el rango de fechas.');
+
+    $pdo->exec("UPDATE facturas SET uuid = 'Timbrado con ERROR: respuesta inválida' WHERE id = 700003");
+    $pdo->exec("UPDATE facturas SET uuid = 'error del proveedor', sello_sat = 'SIN SELLO' WHERE id = 700008");
+    $assert($ids($repository->page('', 1, pendingStampOnly: true)['rows']) === [700007, 700006, 700004, 700003, 700002],
+        'El listado debe incluir un UUID con error aunque sello_sat no sea NULL y conservar el corte de noviembre.');
+    $assert($ids($repository->exportRows('F-102', pendingStampOnly: true)) === [700003]
+        && $repository->countPendingStamp('F-102', '', '') === 1,
+        'El Excel y el contador deben incluir los UUID con error y respetar la búsqueda.');
+    $assert($repository->countPendingStamp('F-107', '', '') === 0,
+        'Un UUID con error de octubre debe quedar fuera del contador.');
 } finally {
     foreach (['facturas', 'facturar_rel_complementos', 'facturas_complementos', 'relacion_factura_pago', 'pagos', 'usuarios', 'metodos_pago', 'formas_pago', 'claves_cortas', 'empresas', 'clientes'] as $table) {
         $pdo->exec("DROP TEMPORARY TABLE IF EXISTS `{$table}`");
