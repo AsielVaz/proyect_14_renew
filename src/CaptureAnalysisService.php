@@ -32,57 +32,9 @@ final class CaptureAnalysisService
             throw new RuntimeException('La captura supera el límite de 2 MB para el análisis.');
         }
 
-        $previous = libxml_use_internal_errors(true);
-        $document = new DOMDocument('1.0', 'UTF-8');
-        $loaded = $document->loadHTML('<?xml encoding="UTF-8">' . $html, LIBXML_NOERROR | LIBXML_NOWARNING | LIBXML_NONET);
-        libxml_clear_errors();
-        libxml_use_internal_errors($previous);
-        if (!$loaded) {
-            throw new RuntimeException('El contenido pegado no tiene un formato HTML válido.');
-        }
-
-        $xpath = new DOMXPath($document);
-        $movements = [];
-        foreach ($xpath->query('//table') ?: [] as $table) {
-            if (!$table instanceof DOMElement) {
-                continue;
-            }
-            $rows = $this->tableRows($xpath, $table);
-            if (count($rows) < 2) {
-                continue;
-            }
-            [$headerIndex, $columns] = $this->detectColumns($rows);
-            if ($headerIndex === null || !isset($columns['date'])
-                || (!isset($columns['amount']) && !isset($columns['credit']) && !isset($columns['debit']))) {
-                continue;
-            }
-            for ($index = $headerIndex + 1; $index < count($rows); $index++) {
-                $movement = $this->movementFromRow($rows[$index], $columns);
-                if ($movement !== null) {
-                    $movements[] = $movement;
-                }
-                if (count($movements) > 500) {
-                    throw new RuntimeException('La captura supera el límite de 500 movimientos por análisis.');
-                }
-            }
-        }
-        if ($movements === []) {
-            foreach ($xpath->query('//pre') ?: [] as $preformatted) {
-                $rows = [];
-                foreach (preg_split('/\R/u', trim($preformatted->textContent)) ?: [] as $line) {
-                    $cells = array_map('trim', explode("\t", $line));
-                    if (count($cells) > 1) $rows[] = $cells;
-                }
-                if (count($rows) < 2) continue;
-                [$headerIndex, $columns] = $this->detectColumns($rows);
-                if ($headerIndex === null || !isset($columns['date'])
-                    || (!isset($columns['amount']) && !isset($columns['credit']) && !isset($columns['debit']))) continue;
-                for ($index = $headerIndex + 1; $index < count($rows); $index++) {
-                    $movement = $this->movementFromRow($rows[$index], $columns);
-                    if ($movement !== null) $movements[] = $movement;
-                }
-            }
-        }
+        $bank = $this->normalize((string) $account['banco']);
+        $isBajio = in_array($bank, ['banbajio', 'ban bajio', 'bajio', 'banco del bajio'], true);
+        $movements = $this->parseMovements($html, $isBajio);
         if ($movements === []) {
             throw new RuntimeException('No se detectó una tabla bancaria con columnas de fecha e importe, cargo o abono.');
         }
@@ -140,6 +92,76 @@ final class CaptureAnalysisService
             'commission_preview' => $this->movements->previewCaptureAssignments($commissionMovements),
             'invoice_preview' => $invoicePreview,
         ];
+    }
+
+    private function parseMovements(string $html, bool $isBajio): array
+    {
+        $previous = libxml_use_internal_errors(true);
+        $document = new DOMDocument('1.0', 'UTF-8');
+        $loaded = $document->loadHTML('<?xml encoding="UTF-8">' . $html, LIBXML_NOERROR | LIBXML_NOWARNING | LIBXML_NONET);
+        libxml_clear_errors();
+        libxml_use_internal_errors($previous);
+        if (!$loaded) {
+            throw new RuntimeException('El contenido pegado no tiene un formato HTML válido.');
+        }
+
+        $xpath = new DOMXPath($document);
+        $movements = [];
+        $tables = iterator_to_array($xpath->query('//table'));
+        if ($isBajio && count($tables) > 1) {
+            // Bajío suele incluir tablas de presentación antes o después de los movimientos.
+            $preferred = count($tables) === 2 ? 1 : count($tables) - 2;
+            $table = $tables[$preferred];
+            unset($tables[$preferred]);
+            array_unshift($tables, $table);
+        }
+        foreach ($tables as $table) {
+            if (!$table instanceof DOMElement) {
+                continue;
+            }
+            $rows = $this->tableRows($xpath, $table, $isBajio);
+            if (count($rows) < 2) {
+                continue;
+            }
+            [$headerIndex, $columns] = $this->detectColumns($rows);
+            if ($headerIndex === null || !isset($columns['date'])
+                || (!isset($columns['amount']) && !isset($columns['credit']) && !isset($columns['debit']))) {
+                continue;
+            }
+            for ($index = $headerIndex + 1; $index < count($rows); $index++) {
+                $movement = $this->movementFromRow($rows[$index], $columns, $isBajio);
+                if ($movement !== null) {
+                    $movements[] = $movement;
+                }
+                if (count($movements) > 500) {
+                    throw new RuntimeException('La captura supera el límite de 500 movimientos por análisis.');
+                }
+            }
+            if ($isBajio && $movements !== []) {
+                break;
+            }
+        }
+        if ($movements === []) {
+            foreach ($xpath->query('//pre') ?: [] as $preformatted) {
+                $rows = [];
+                foreach (preg_split('/\R/u', trim($preformatted->textContent)) ?: [] as $line) {
+                    $cells = array_map('trim', explode("\t", $line));
+                    if (count($cells) > 1) $rows[] = $cells;
+                }
+                if (count($rows) < 2) continue;
+                [$headerIndex, $columns] = $this->detectColumns($rows);
+                if ($headerIndex === null || !isset($columns['date'])
+                    || (!isset($columns['amount']) && !isset($columns['credit']) && !isset($columns['debit']))) continue;
+                for ($index = $headerIndex + 1; $index < count($rows); $index++) {
+                    $movement = $this->movementFromRow($rows[$index], $columns, $isBajio);
+                    if ($movement !== null) $movements[] = $movement;
+                    if (count($movements) > 500) {
+                        throw new RuntimeException('La captura supera el límite de 500 movimientos por análisis.');
+                    }
+                }
+            }
+        }
+        return $movements;
     }
 
     public static function projectBankBalance(float $currentBalance, array $movements): array
@@ -245,7 +267,7 @@ final class CaptureAnalysisService
                     'withdrawal' => $movement['withdrawal'],
                     'balance' => $movement['balance'],
                     'detail' => $detail,
-                    'interbank_reference' => $reference,
+                    'interbank_reference' => $movement['interbank_reference'] ?? $reference,
                     'movement_type' => $movement['type'],
                     'system_date' => $now->format('Y-m-d'),
                     'assigned' => $clientId > 0 ? 'si' : 'no',
@@ -893,13 +915,20 @@ final class CaptureAnalysisService
         ]);
     }
 
-    private function tableRows(DOMXPath $xpath, DOMElement $table): array
+    private function tableRows(DOMXPath $xpath, DOMElement $table, bool $isBajio = false): array
     {
         $rows = [];
-        foreach ($xpath->query('.//tr', $table) ?: [] as $row) {
+        $rowPath = $isBajio ? './tr|./thead/tr|./tbody/tr|./tfoot/tr' : './/tr';
+        foreach ($xpath->query($rowPath, $table) ?: [] as $row) {
             $cells = [];
             foreach ($xpath->query('./th|./td', $row) ?: [] as $cell) {
-                $cells[] = trim((string) preg_replace('/\s+/u', ' ', $cell->textContent));
+                $value = $cell->textContent;
+                if ($isBajio) {
+                    $markup = $cell->ownerDocument->saveHTML($cell);
+                    $markup = preg_replace('~<br\b[^>]*>|</(?:p|div|li)>~i', "\n", $markup) ?? $markup;
+                    $value = html_entity_decode(strip_tags($markup), ENT_QUOTES | ENT_HTML5, 'UTF-8');
+                }
+                $cells[] = trim((string) preg_replace('/\s+/u', ' ', $value));
             }
             if ($cells !== []) $rows[] = $cells;
         }
@@ -955,9 +984,9 @@ final class CaptureAnalysisService
         return [$bestIndex, $bestColumns];
     }
 
-    private function movementFromRow(array $row, array $columns): ?array
+    private function movementFromRow(array $row, array $columns, bool $isBajio = false): ?array
     {
-        $date = $this->date((string) ($row[$columns['date']] ?? ''));
+        $date = $this->date((string) ($row[$columns['date']] ?? ''), $isBajio);
         if ($date === null) return null;
         $credit = isset($columns['credit']) ? $this->money((string) ($row[$columns['credit']] ?? '')) : 0.0;
         $debit = isset($columns['debit']) ? $this->money((string) ($row[$columns['debit']] ?? '')) : 0.0;
@@ -978,16 +1007,28 @@ final class CaptureAnalysisService
             (string) ($row[$columns['origin_name'] ?? -1] ?? ''),
             (string) ($row[$columns['beneficiary_name'] ?? -1] ?? ''),
         ]), static fn (string $value): bool => $value !== '')));
-        return [
+        $description = implode(' · ', $descriptionParts);
+        $reference = trim((string) ($row[$columns['reference'] ?? -1] ?? ''));
+        $time = trim((string) ($row[$columns['time'] ?? -1] ?? ''));
+        $movement = [
             'date' => $date,
-            'time' => trim((string) ($row[$columns['time'] ?? -1] ?? '')),
-            'description' => implode(' · ', $descriptionParts),
+            'time' => $time,
+            'description' => $description,
             'detail' => implode(' · ', $detailParts),
-            'reference' => trim((string) ($row[$columns['reference'] ?? -1] ?? '')),
+            'reference' => $reference,
             'type' => $type, 'amount' => abs($type === 'Deposito' ? $credit : $debit),
             'deposit' => abs($credit), 'withdrawal' => abs($debit),
             'balance' => isset($columns['balance']) ? $this->money((string) ($row[$columns['balance']] ?? '')) : 0.0,
         ];
+        if ($isBajio) {
+            preg_match('/\brecibo\s*#\s*([A-Z0-9-]+)/iu', $description, $receipt);
+            preg_match('/\breferencia\s*:\s*([A-Z0-9.\/-]+)/iu', $description, $bankReference);
+            preg_match('/\bhora(?:\s+de\s+operaci[oó]n)?\s*:\s*((?:[01]?\d|2[0-3]):[0-5]\d(?::[0-5]\d)?)/iu', $description, $bankTime);
+            $movement['reference'] = $reference !== '' ? $reference : ($bankReference[1] ?? $receipt[1] ?? '');
+            $movement['interbank_reference'] = $receipt[1] ?? $movement['reference'];
+            $movement['time'] = $time !== '' ? $time : ($bankTime[1] ?? '');
+        }
+        return $movement;
     }
 
     private function normalize(string $value): string
@@ -997,9 +1038,17 @@ final class CaptureAnalysisService
         return trim((string) preg_replace('/[^a-z0-9]+/u', ' ', $value));
     }
 
-    private function date(string $value): ?string
+    private function date(string $value, bool $isBajio = false): ?string
     {
         $value = trim($value);
+        if ($isBajio && preg_match('/^(\d{1,2})\s*-\s*([a-z]{3})\s*-\s*(\d{4})$/iD', $value, $parts)) {
+            $months = ['ene' => 1, 'feb' => 2, 'mar' => 3, 'abr' => 4, 'may' => 5, 'jun' => 6,
+                'jul' => 7, 'ago' => 8, 'sep' => 9, 'oct' => 10, 'nov' => 11, 'dic' => 12];
+            $month = $months[strtolower($parts[2])] ?? 0;
+            if ($month > 0 && checkdate($month, (int) $parts[1], (int) $parts[3])) {
+                return sprintf('%04d-%02d-%02d', (int) $parts[3], $month, (int) $parts[1]);
+            }
+        }
         foreach (['!Y-m-d', '!d/m/Y', '!d-m-Y', '!d/m/y', '!d-m-y', '!d-M-Y', '!dmY'] as $format) {
             $date = \DateTimeImmutable::createFromFormat($format, $value);
             if ($date && $date->format(str_replace('!', '', $format)) === $value) return $date->format('Y-m-d');
