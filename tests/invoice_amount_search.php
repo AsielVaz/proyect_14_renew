@@ -77,19 +77,22 @@ try {
     $assert($repository->countPendingStamp('F-103', '2026-11-30', '2026-11-30', automaticOnly: true) === 1,
         'El contador debe conservar la búsqueda y el rango de fechas.');
 
-    $pdo->exec("UPDATE facturas SET uuid = 'Timbrado con ERROR: respuesta inválida' WHERE id = 700003");
+    $pdo->exec("UPDATE facturas SET uuid = 'Error El valor del atributo ClaveUnidad [BAG] no corresponde',
+        sello_sat = NULL WHERE id = 700003");
     $pdo->exec("UPDATE facturas SET uuid = 'error del proveedor', sello_sat = 'SIN SELLO' WHERE id = 700008");
-    $assert($ids($repository->page('', 1, pendingStampOnly: true)['rows']) === [700007, 700006, 700004, 700003, 700002],
-        'El listado debe incluir un UUID con error aunque sello_sat no sea NULL y conservar el corte de noviembre.');
-    $assert($ids($repository->exportRows('F-102', pendingStampOnly: true)) === [700003]
-        && $repository->countPendingStamp('F-102', '', '') === 1,
-        'El Excel y el contador deben incluir los UUID con error y respetar la búsqueda.');
+    $assert($ids($repository->page('', 1, pendingStampOnly: true)['rows']) === [700007, 700006, 700004, 700002],
+        'Pendientes debe excluir los UUID con error incluso cuando sello_sat es NULL.');
+    $assert($repository->exportRows('F-102', pendingStampOnly: true) === []
+        && $repository->countPendingStamp('F-102', '', '') === 0,
+        'El Excel de pendientes y el contador deben excluir los UUID con error.');
+    $assert($ids($repository->page('F-102', 1)['rows']) === [700003],
+        'El listado general debe seguir mostrando las facturas con un error en el UUID.');
     $assert($repository->countPendingStamp('F-107', '', '') === 0,
         'Un UUID con error de octubre debe quedar fuera del contador.');
 
     $pdo->exec('UPDATE facturas SET metodo_pago = 2 WHERE id IN (700001, 700004, 700007)');
     $assert($ids($repository->page('', 1, paymentMethod: 'PPD')['rows']) === [700007, 700004, 700001]
-        && $ids($repository->page('', 1, dateFrom: '2026-12-01', pendingStampOnly: true, paymentMethod: 'PUE')['rows']) === [700006, 700003],
+        && $ids($repository->page('', 1, dateFrom: '2026-12-01', pendingStampOnly: true, paymentMethod: 'PUE')['rows']) === [700006],
         'El listado debe distinguir PPD y PUE y combinar el selector con fecha y timbrado pendiente.');
     $assert($repository->countPendingStamp('', '', '', automaticOnly: true, paymentMethod: 'PPD') === 2
         && $ids($repository->exportRows('', paymentMethod: 'PPD')) === [700007, 700004, 700001],
