@@ -1241,6 +1241,12 @@ textarea:focus {
     min-width: 190px;
 }
 
+.invoice-date-range {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+}
+
 .search {
     display: flex;
     align-items: flex-end;
@@ -7041,6 +7047,7 @@ body.has-invoice-email-modal {
     .report-filters,
     .report-filters > input[type="search"],
     .report-filters label,
+    .invoice-date-range,
     .report-filters input[type="date"] {
         width: 100%;
     }

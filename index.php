@@ -287,6 +287,9 @@ $invoicePaymentStates = [
 $requestedPaymentStatus = $_GET['payment_status'] ?? (($_GET['without_payment'] ?? '') === '1' ? 'no_payments' : '');
 $invoicePaymentStatus = $invoiceView === 'list' && in_array($requestedPaymentStatus, array_keys($invoicePaymentStates), true)
     ? $requestedPaymentStatus : '';
+$requestedPaymentMethod = $_GET['payment_method'] ?? '';
+$invoicePaymentMethod = $invoiceView === 'list' && is_string($requestedPaymentMethod)
+    && isset(App\InvoiceRepository::PAYMENT_METHODS[$requestedPaymentMethod]) ? $requestedPaymentMethod : '';
 $complementView = (string) ($_GET['complement'] ?? '');
 $complementModule = in_array($complementView, ['list', 'create', 'detail'], true);
 $canIssueFiscalDocuments = $clientPortal === null || $clientPortal->companies() !== [];
@@ -466,7 +469,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'GET' && ($_GET['export'] ?? '') === 'xlsx'
         $search = mb_substr(trim((string) ($_GET['q'] ?? '')), 0, 160);
         [$dateFrom, $dateTo] = filter_date_range($_GET['from'] ?? '', $_GET['to'] ?? '');
         if ($invoiceModule) {
-            $sourceRows = invoice_repository()->exportRows($search, $dateFrom, $dateTo, $invoicePendingOnly, $invoiceAutomaticOnly, $invoicePaymentStatus);
+            $sourceRows = invoice_repository()->exportRows(
+                $search, $dateFrom, $dateTo, $invoicePendingOnly, $invoiceAutomaticOnly, $invoicePaymentStatus, $invoicePaymentMethod
+            );
             $headers = [
                 'id' => 'ID', 'fecha' => 'Fecha', 'serie' => 'Serie', 'folio' => 'Folio',
                 'uuid' => 'UUID', 'empresa' => 'Empresa emisora', 'cliente' => 'Cliente',
@@ -2078,12 +2083,15 @@ $passkeys = $securityModule ? passkey_repository()->publicCredentialsForUser(cur
             [$invoiceFrom, $invoiceTo] = filter_date_range($_GET['from'] ?? '', $_GET['to'] ?? '');
             $invoiceResult = invoice_repository()->page(
                 $invoiceSearch, $invoicePage, 25, $invoiceFrom, $invoiceTo, $invoicePendingOnly, $invoiceAutomaticOnly,
-                paymentStatus: $invoicePaymentStatus
+                paymentStatus: $invoicePaymentStatus,
+                paymentMethod: $invoicePaymentMethod
             );
-            $invoicePendingCount = invoice_repository()->countPendingStamp($invoiceSearch, $invoiceFrom, $invoiceTo, $invoiceAutomaticOnly, $invoicePaymentStatus);
+            $invoicePendingCount = invoice_repository()->countPendingStamp(
+                $invoiceSearch, $invoiceFrom, $invoiceTo, $invoiceAutomaticOnly, $invoicePaymentStatus, $invoicePaymentMethod
+            );
             $invoiceFilters = ['invoice' => 'list', 'q' => $invoiceSearch, 'from' => $invoiceFrom, 'to' => $invoiceTo,
                 'pending' => $invoicePendingOnly ? '1' : null, 'automatic' => $invoiceAutomaticOnly ? '1' : null,
-                'payment_status' => $invoicePaymentStatus ?: null];
+                'payment_status' => $invoicePaymentStatus ?: null, 'payment_method' => $invoicePaymentMethod ?: null];
             $invoiceToggleFilters = array_replace($invoiceFilters, ['pending' => $invoicePendingOnly ? null : '1']);
             $invoiceToggleAutomatic = array_replace($invoiceFilters, ['automatic' => $invoiceAutomaticOnly ? null : '1']);
             $invoiceClearPaymentStatus = array_replace($invoiceFilters, ['payment_status' => null]);
@@ -2106,6 +2114,17 @@ $passkeys = $securityModule ? passkey_repository()->publicCredentialsForUser(cur
                         <?php if ($invoicePendingOnly): ?><input type="hidden" name="pending" value="1"><?php endif; ?>
                         <?php if ($invoiceAutomaticOnly): ?><input type="hidden" name="automatic" value="1"><?php endif; ?>
                         <fieldset class="movement-segment-filter">
+                            <legend>Método de pago</legend>
+                            <div class="movement-document-segments">
+                                <?php foreach (['', ...array_keys(App\InvoiceRepository::PAYMENT_METHODS)] as $method): ?>
+                                    <label>
+                                        <input type="radio" name="payment_method" value="<?= e($method) ?>" <?= $invoicePaymentMethod === $method ? 'checked' : '' ?>>
+                                        <span><?= $method === '' ? 'Todos' : e($method) ?></span>
+                                    </label>
+                                <?php endforeach; ?>
+                            </div>
+                        </fieldset>
+                        <fieldset class="movement-segment-filter">
                             <legend>Saldo de la factura</legend>
                             <div class="movement-document-segments">
                                 <?php foreach ($invoicePaymentStates as $paymentState => $paymentLabel): ?>
@@ -2117,8 +2136,10 @@ $passkeys = $securityModule ? passkey_repository()->publicCredentialsForUser(cur
                             </div>
                         </fieldset>
                         <input type="search" name="q" value="<?= e($invoiceSearch) ?>" placeholder="Folio, UUID, cliente o monto…" aria-label="Buscar facturas">
-                        <label><span>Desde</span><input type="date" name="from" value="<?= e($invoiceFrom) ?>"></label>
-                        <label><span>Hasta</span><input type="date" name="to" value="<?= e($invoiceTo) ?>"></label>
+                        <div class="invoice-date-range">
+                            <label><span>Desde</span><input type="date" name="from" value="<?= e($invoiceFrom) ?>"></label>
+                            <label><span>Hasta</span><input type="date" name="to" value="<?= e($invoiceTo) ?>"></label>
+                        </div>
                         <button class="button" type="submit">Filtrar</button>
                         <a class="button" href="?<?= e(http_build_query($invoiceToggleFilters)) ?>"><?= $invoicePendingOnly ? 'Quitar filtro de pendientes' : 'Ver facturas pendientes (' . number_format($invoicePendingCount) . ')' ?></a>
                         <a class="button<?= $invoiceAutomaticOnly ? ' primary' : '' ?>" href="?<?= e(http_build_query($invoiceToggleAutomatic)) ?>"><?= $invoiceAutomaticOnly ? 'Quitar filtro de automáticas' : 'Solo automáticas' ?></a>

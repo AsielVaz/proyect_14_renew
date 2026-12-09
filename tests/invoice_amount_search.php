@@ -86,6 +86,14 @@ try {
         'El Excel y el contador deben incluir los UUID con error y respetar la búsqueda.');
     $assert($repository->countPendingStamp('F-107', '', '') === 0,
         'Un UUID con error de octubre debe quedar fuera del contador.');
+
+    $pdo->exec('UPDATE facturas SET metodo_pago = 2 WHERE id IN (700001, 700004, 700007)');
+    $assert($ids($repository->page('', 1, paymentMethod: 'PPD')['rows']) === [700007, 700004, 700001]
+        && $ids($repository->page('', 1, dateFrom: '2026-12-01', pendingStampOnly: true, paymentMethod: 'PUE')['rows']) === [700006, 700003],
+        'El listado debe distinguir PPD y PUE y combinar el selector con fecha y timbrado pendiente.');
+    $assert($repository->countPendingStamp('', '', '', automaticOnly: true, paymentMethod: 'PPD') === 2
+        && $ids($repository->exportRows('', paymentMethod: 'PPD')) === [700007, 700004, 700001],
+        'El contador y el Excel deben aplicar el método incluso sin búsqueda ni fecha.');
 } finally {
     foreach (['facturas', 'facturar_rel_complementos', 'facturas_complementos', 'relacion_factura_pago', 'pagos', 'usuarios', 'metodos_pago', 'formas_pago', 'claves_cortas', 'empresas', 'clientes'] as $table) {
         $pdo->exec("DROP TEMPORARY TABLE IF EXISTS `{$table}`");

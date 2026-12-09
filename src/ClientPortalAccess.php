@@ -36,7 +36,7 @@ final class ClientPortalAccess
         }
         foreach ([
             'movement' => [['asignados', 'cartera'], ['GET'], 'client q from to date_type movement_type doc_filter company_exclude per_page page export'],
-            'invoice' => [['list', 'create', 'complements'], ['GET', 'POST'], 'id q from to pending automatic without_payment payment_status page export payment_id data client company'],
+            'invoice' => [['list', 'create', 'complements'], ['GET', 'POST'], 'id q from to pending automatic without_payment payment_status payment_method page export payment_id data client company'],
             'complement' => [['list', 'create', 'detail'], ['GET', 'POST'], 'id q from to page export payment_id invoice_id data client company_id lookup_mode uuid receiver_id'],
             'document' => [['invoice_pdf', 'invoice_xml', 'invoice_pre_xml', 'complement_pdf', 'complement_xml'], ['GET'], 'id'],
             'invoice_email' => [['1'], ['POST'], ''],

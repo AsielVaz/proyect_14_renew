@@ -10,6 +10,8 @@ use Throwable;
 
 final class InvoiceRepository
 {
+    public const PAYMENT_METHODS = ['PPD' => 2, 'PUE' => 1];
+
     private const PENDING_STAMP_START_DATE = '2026-11-01';
     private const SETTLEMENT_TOLERANCE = 10;
 
@@ -30,7 +32,8 @@ final class InvoiceRepository
         string $dateTo,
         bool $pendingStampOnly,
         bool $automaticOnly,
-        string $paymentStatus = ''
+        string $paymentStatus = '',
+        string $paymentMethod = ''
     ): array {
         $where = 'WHERE f.razon <> 132';
         $where .= $this->portal?->scope('f.nombre') ?? '';
@@ -45,6 +48,10 @@ final class InvoiceRepository
         }
         [$paymentJoins, $paymentState, $pendingBalance] = $this->paymentBalanceSql();
         $params = [];
+        if (isset(self::PAYMENT_METHODS[$paymentMethod])) {
+            $where .= ' AND f.metodo_pago = :payment_method';
+            $params['payment_method'] = self::PAYMENT_METHODS[$paymentMethod];
+        }
         if ($paymentStatus !== '') {
             $where .= " AND ({$paymentState}) = :payment_status";
             $params['payment_status'] = $paymentStatus;
@@ -108,9 +115,10 @@ final class InvoiceRepository
         string $dateFrom,
         string $dateTo,
         bool $automaticOnly = false,
-        string $paymentStatus = ''
+        string $paymentStatus = '',
+        string $paymentMethod = ''
     ): int {
-        [$where, $params, $paymentJoins] = $this->listConditions($search, $dateFrom, $dateTo, true, $automaticOnly, $paymentStatus);
+        [$where, $params, $paymentJoins] = $this->listConditions($search, $dateFrom, $dateTo, true, $automaticOnly, $paymentStatus, $paymentMethod);
         $query = $this->pdo->prepare('SELECT COUNT(*) FROM facturas f ' . self::catalogJoins()
             . ($paymentStatus !== '' ? $paymentJoins : '') . ' ' . $where);
         $query->execute($params);
@@ -125,10 +133,11 @@ final class InvoiceRepository
         string $dateTo = '',
         bool $pendingStampOnly = false,
         bool $automaticOnly = false,
-        string $paymentStatus = ''
+        string $paymentStatus = '',
+        string $paymentMethod = ''
     ): array {
         [$where, $params, $paymentJoins, $paymentState, $pendingBalance] =
-            $this->listConditions($search, $dateFrom, $dateTo, $pendingStampOnly, $automaticOnly, $paymentStatus);
+            $this->listConditions($search, $dateFrom, $dateTo, $pendingStampOnly, $automaticOnly, $paymentStatus, $paymentMethod);
         $joins = ' FROM facturas f ' . self::catalogJoins() . '
             LEFT JOIN formas_pago fp ON fp.id = f.forma_pago
             LEFT JOIN metodos_pago mp ON mp.id = f.metodo_pago
@@ -170,16 +179,18 @@ final class InvoiceRepository
         string $dateTo = '',
         bool $pendingStampOnly = false,
         bool $automaticOnly = false,
-        string $paymentStatus = ''
+        string $paymentStatus = '',
+        string $paymentMethod = ''
     ): array
     {
-        if (!$pendingStampOnly && !$automaticOnly && $paymentStatus === '' && $search === '' && $dateFrom === '' && $dateTo === '') {
+        if (!$pendingStampOnly && !$automaticOnly && $paymentStatus === '' && !isset(self::PAYMENT_METHODS[$paymentMethod])
+            && $search === '' && $dateFrom === '' && $dateTo === '') {
             $today = new \DateTimeImmutable('today');
             $dateFrom = $today->modify('-9 days')->format('Y-m-d');
             $dateTo = $today->format('Y-m-d');
         }
 
-        return $this->page($search, 1, 10000, $dateFrom, $dateTo, $pendingStampOnly, $automaticOnly, $paymentStatus)['rows'];
+        return $this->page($search, 1, 10000, $dateFrom, $dateTo, $pendingStampOnly, $automaticOnly, $paymentStatus, $paymentMethod)['rows'];
     }
 
     private static function numericSearchValue(string $value): ?float
