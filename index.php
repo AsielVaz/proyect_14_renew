@@ -2096,6 +2096,7 @@ $passkeys = $securityModule ? passkey_repository()->publicCredentialsForUser(cur
             $invoiceToggleAutomatic = array_replace($invoiceFilters, ['automatic' => $invoiceAutomaticOnly ? null : '1']);
             $invoiceClearPaymentStatus = array_replace($invoiceFilters, ['payment_status' => null]);
             $invoiceClearSearch = array_replace($invoiceFilters, ['q' => null, 'from' => null, 'to' => null]);
+            $invoicePaymentCodes = array_flip(App\InvoiceRepository::PAYMENT_METHODS);
             ?>
             <section class="report-intro"><p>Facturas guardadas en la tabla original, con emisor, receptor, relación de pago y estado fiscal.</p></section>
             <section class="panel">
@@ -2152,7 +2153,20 @@ $passkeys = $securityModule ? passkey_repository()->publicCredentialsForUser(cur
                     <td><span class="movement-cell-main">#<?= e($row['id']) ?></span><span class="movement-cell-secondary"><?= e(($row['serie'] ?? '') . ($row['folio'] ?? '')) ?></span></td>
                     <td><span class="movement-cell-main"><?= e($row['empresa']) ?></span><span class="movement-cell-secondary"><?= e($row['usuario']) ?></span></td>
                     <td><span class="movement-cell-main"><?= e($row['cliente']) ?></span><span class="movement-cell-secondary"><?= e($row['rfc']) ?> · <?= e($row['receptor']) ?></span></td>
-                    <td><span class="movement-cell-main"><?= e($row['metodo_pago']) ?></span><span class="movement-cell-secondary"><?= e($row['forma_pago']) ?> · <?= e($row['status_pago']) ?></span></td>
+                    <td>
+                        <?php
+                        $methodCode = $invoicePaymentCodes[(int) $row['method_id']] ?? '';
+                        $methodLabel = (string) $row['metodo_pago'];
+                        if ($methodCode !== '') {
+                            $methodLabel = preg_replace('/\s*\(' . $methodCode . '\)\s*$/i', '', $methodLabel);
+                        }
+                        ?>
+                        <span class="movement-cell-main" title="<?= e($row['metodo_pago']) ?>">
+                            <?php if ($methodCode !== ''): ?><strong class="invoice-payment-method-code"><?= e($methodCode) ?></strong><?php endif; ?>
+                            <?= e($methodLabel) ?>
+                        </span>
+                        <span class="movement-cell-secondary"><?= e($row['forma_pago']) ?> · <?= e($row['status_pago']) ?></span>
+                    </td>
                     <td>
                         <span class="movement-cell-main"><?= $row['payment_state'] === 'settled' ? 'Liquidada' : e(report_value($row['saldo_pendiente'], 'money')) ?></span>
                         <?php $invoicePaymentCount = (int) $row['cantidad_pagos']; ?>

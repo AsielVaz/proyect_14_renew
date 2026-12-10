@@ -2523,6 +2523,18 @@ tbody tr:hover {
     white-space: nowrap;
 }
 
+.invoice-payment-method-code {
+    display: inline-block;
+    margin-inline-end: 4px;
+    padding: 1px 5px;
+    border: 1px solid var(--color-border);
+    border-radius: 4px;
+    background: var(--color-surface-subtle);
+    color: var(--color-text);
+    font-size: 0.82em;
+    line-height: 1.4;
+}
+
 .movement-cell-secondary {
     display: -webkit-box;
     margin-top: 3px;
