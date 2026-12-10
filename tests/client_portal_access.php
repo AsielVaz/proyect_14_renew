@@ -139,7 +139,8 @@ $denies(static fn () => $invoice->deletePending(204), 'No puede eliminar una fac
 $assert((new InvoiceRepository($pdo, ClientPortalAccess::load($pdo, 43)))->page('', 1)['rows'] === [],
     'Un usuario sin cartera carece de acceso a registros.');
 
-$pdo->exec("INSERT INTO pagos (id, nombre, monto, tipo_movimiento, empresa, status, banco) VALUES (303,101,70,'Deposito',11,'asignado','BANCO')");
+$pdo->exec("INSERT INTO pagos (id, nombre, monto, tipo_movimiento, empresa, status, banco, id_factura)
+    VALUES (303,101,70,'Deposito',11,'asignado','BANCO',201)");
 $invoiceInput = [
     'company_id' => 11, 'client_id' => 101, 'receiver_id' => 51, 'payment_id' => 301,
     'method_id' => 1, 'form_id' => 1, 'use_id' => 1, 'currency_id' => 1,
@@ -150,14 +151,32 @@ $complementInput = [
     'company_id' => 11, 'client_id' => 101, 'receiver_id' => 51, 'form_id' => 1,
     'payment_id' => 303, 'payment_date' => '2026-11-11', 'invoice_uuid' => ['PPD-A'], 'amount' => [70],
 ];
+$assert(array_keys($complement->linkedPpdInvoiceIssuers([201, 202, 203, 2])) === [201],
+    'Solo se permite iniciar el complemento desde una factura PPD de la cartera.');
+$assert($complement->paymentPrefill(303)['source_invoice_id'] === 201,
+    'El formulario conserva la factura PPD asociada al movimiento.');
+foreach ([203, 2] as $blockedInvoiceId) {
+    $pdo->exec("UPDATE pagos SET id_factura = $blockedInvoiceId WHERE id = 303");
+    $denies(static fn () => $complement->paymentPrefill(303), 'Una factura PUE o la bandera 2 impiden abrir el formulario.');
+    $denies(static fn () => $complement->create($complementInput), 'La validación al guardar también respeta la factura PUE y la bandera 2.');
+}
+$pdo->exec('UPDATE pagos SET id_factura = 201 WHERE id = 303');
 $denies(static fn () => $complement->create(array_replace($complementInput, ['invoice_uuid' => ['PPD-B']])), 'No puede guardar un complemento para una factura ajena aunque comparta RFC.');
+$pdo->exec("INSERT INTO facturas (id, nombre, razon, uuid, total_iva, id_clave_corta, metodo_pago)
+    VALUES (205,101,11,'PPD-ALTERNA',100,51,2)");
+$denies(static fn () => $complement->create(array_replace($complementInput, [
+    'invoice_uuid' => ['PPD-ALTERNA'], 'source_invoice_id' => 205,
+])), 'El complemento debe incluir la factura PPD vinculada al movimiento.');
+$pdo->exec('DELETE FROM facturas WHERE id = 205');
 $invoiceId = $invoice->create($invoiceInput, 41);
 $complementId = $complement->create($complementInput);
 $portal->assertDocument('factura', $invoiceId, true);
 $portal->assertDocument('complemento', $complementId, true);
 $assert((int) $pdo->query('SELECT id_factura FROM pagos WHERE id = 301')->fetchColumn() === $invoiceId
+    && (int) $pdo->query('SELECT id_factura FROM pagos WHERE id = 303')->fetchColumn() === 201
     && (int) $pdo->query('SELECT id_factura_res FROM pagos WHERE id = 303')->fetchColumn() === $complementId,
-    'El cliente puede guardar y vincular facturas y complementos a pagos propios.');
+    'El movimiento conserva su factura PPD y registra el nuevo complemento.');
+$denies(static fn () => $complement->create($complementInput), 'El movimiento solo puede tener un complemento vinculado.');
 $assert($pdo->query('SELECT id_factura FROM pagos WHERE id = 302')->fetchColumn() === null,
     'La validación de cartera deja intactos los movimientos ajenos.');
 $pdo->exec('INSERT INTO facturar_rel_complementos (id_factura, id_complemento, monto) VALUES (202,401,10)');

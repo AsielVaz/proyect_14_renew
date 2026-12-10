@@ -1201,31 +1201,32 @@ if ($movementKey === 'asignados' && $action === 'assign-document') {
 $complementPrefill = null;
 $complementPaymentPrefill = null;
 $invoicePaymentPrefill = null;
-if ($complementView === 'create' && isset($_GET['invoice_id'])) {
+if ($complementView === 'create' && (isset($_GET['invoice_id']) || isset($_GET['payment_id']))) {
+    $fromPayment = !isset($_GET['invoice_id']);
     try {
-        $sourceInvoiceId = filter_var($_GET['invoice_id'], FILTER_VALIDATE_INT) ?: 0;
-        $complementPrefill = payment_complement_repository()->invoiceById($sourceInvoiceId);
-        if (!$complementPrefill || (int) $complementPrefill['metodo_pago'] !== 2) {
-            throw new RuntimeException('La factura seleccionada no existe o no usa el método PPD.');
+        if ($fromPayment) {
+            $sourcePaymentId = filter_var($_GET['payment_id'], FILTER_VALIDATE_INT) ?: 0;
+            $complementPaymentPrefill = payment_complement_repository()->paymentPrefill($sourcePaymentId);
+            $sourceInvoiceId = $complementPaymentPrefill['source_invoice_id'];
+        } else {
+            $sourceInvoiceId = filter_var($_GET['invoice_id'], FILTER_VALIDATE_INT) ?: 0;
         }
-        $clientPortal?->assertCompany((int) $complementPrefill['company_id']);
-        if (trim((string) $complementPrefill['uuid']) === '') {
-            throw new RuntimeException('La factura PPD debe estar timbrada antes de crear su complemento de pago.');
-        }
-        if ((float) $complementPrefill['saldo'] <= 0) {
-            throw new RuntimeException('La factura seleccionada ya no tiene saldo pendiente.');
+        if (!$fromPayment || $sourceInvoiceId > 0) {
+            $complementPrefill = payment_complement_repository()->invoiceById($sourceInvoiceId);
+            if (!$complementPrefill || (int) $complementPrefill['metodo_pago'] !== 2) {
+                throw new RuntimeException('La factura seleccionada no existe o no usa el método PPD.');
+            }
+            $clientPortal?->assertCompany((int) $complementPrefill['company_id']);
+            if (trim((string) $complementPrefill['uuid']) === '') {
+                throw new RuntimeException('La factura PPD debe estar timbrada antes de crear su complemento de pago.');
+            }
+            if ((float) $complementPrefill['saldo'] <= 0) {
+                throw new RuntimeException('La factura seleccionada ya no tiene saldo pendiente.');
+            }
         }
     } catch (Throwable $exception) {
         flash('error', $exception->getMessage());
-        redirect('?invoice=list');
-    }
-} elseif ($complementView === 'create' && isset($_GET['payment_id'])) {
-    try {
-        $sourcePaymentId = filter_var($_GET['payment_id'], FILTER_VALIDATE_INT) ?: 0;
-        $complementPaymentPrefill = payment_complement_repository()->paymentPrefill($sourcePaymentId);
-    } catch (Throwable $exception) {
-        flash('error', $exception->getMessage());
-        redirect('?movement=asignados');
+        redirect($fromPayment ? '?movement=asignados' : '?invoice=list');
     }
 }
 if ($invoiceView === 'create' && isset($_GET['payment_id'])) {
@@ -1862,7 +1863,7 @@ $passkeys = $securityModule ? passkey_repository()->publicCredentialsForUser(cur
             $invoiceComplementContext = $complementPrefill !== null;
             $paymentComplementContext = $complementPaymentPrefill !== null;
             $complementHeaderPrefill = $complementPrefill ?? $complementPaymentPrefill;
-            $complementInitialClientId = (int) ($complementHeaderPrefill['client_id'] ?? $clientPortal?->walletId ?? 0);
+            $complementInitialClientId = (int) ($complementPaymentPrefill['client_id'] ?? $complementPrefill['client_id'] ?? $clientPortal?->walletId ?? 0);
             $complementInitialCompanyId = (int) ($complementHeaderPrefill['company_id'] ?? 0);
             if ($clientPortal && !$clientPortal->canIssue($complementInitialCompanyId)) {
                 $complementInitialCompanyId = !$complementHeaderPrefill && count($complementData['companies']) === 1 ? (int) $complementData['companies'][0]['id'] : 0;
@@ -1882,6 +1883,15 @@ $passkeys = $securityModule ? passkey_repository()->publicCredentialsForUser(cur
                 ? (in_array((int) $complementPrefill['receiver_id'], array_map(static fn (array $receiver): int => (int) $receiver['id'], $paymentReceiversWithDocuments), true)
                     ? (int) $complementPrefill['receiver_id'] : 0)
                 : (count($paymentReceiversWithDocuments) === 1 ? (int) $paymentReceiversWithDocuments[0]['id'] : 0);
+            if ($invoiceComplementContext && $paymentComplementContext && $paymentAutoReceiverId === 0) {
+                $invoiceReceiverRfc = strtoupper(trim((string) $complementPrefill['receiver_rfc']));
+                foreach ($paymentReceiversWithDocuments as $receiver) {
+                    if ($invoiceReceiverRfc !== '' && $invoiceReceiverRfc === strtoupper(trim((string) $receiver['rfc']))) {
+                        $paymentAutoReceiverId = (int) $receiver['id'];
+                        break;
+                    }
+                }
+            }
             ?>
             <section class="report-intro"><p>Registra el pago y relaciónalo con una o varias facturas PPD. Los saldos se verifican nuevamente al guardar.</p><span class="operation-badge">Guardado transaccional</span></section>
             <form method="post" id="complementForm" data-confirm="¿Guardar este complemento y aplicar los montos a las facturas seleccionadas?" data-confirm-title="Confirmar complemento"<?= $invoiceComplementContext ? ' data-prefill-invoice-uuid="' . e($complementPrefill['uuid']) . '"' : '' ?><?= $paymentComplementContext ? ' data-prefill-payment-maximum="' . e($complementPaymentPrefill['maximum']) . '"' : '' ?>>
@@ -2359,13 +2369,17 @@ $passkeys = $securityModule ? passkey_repository()->publicCredentialsForUser(cur
             $movementExcludedCompanies
         );
         $visibleMovementInvoices = $visibleMovementComplements = [];
+        $movementRows = $movementResult['rows'] ?? [];
+        $movementInvoiceReferences = array_column($movementRows, 'id_factura');
+        $movementPpdInvoiceIssuers = $movementKey === 'asignados' && $canIssueFiscalDocuments
+            ? payment_complement_repository()->linkedPpdInvoiceIssuers($movementInvoiceReferences)
+            : [];
         if ($clientPortal !== null) {
-            $rows = $movementResult['rows'] ?? [];
             $visibleMovementInvoices = $clientPortal->visibleDocumentIds('factura', array_merge(
-                array_column($rows, 'id_factura'),
-                array_column($rows, 'matched_invoice_id')
+                $movementInvoiceReferences,
+                array_column($movementRows, 'matched_invoice_id')
             ));
-            $visibleMovementComplements = $clientPortal->visibleDocumentIds('complemento', array_column($rows, 'id_factura_res'));
+            $visibleMovementComplements = $clientPortal->visibleDocumentIds('complemento', array_column($movementRows, 'id_factura_res'));
         }
         $movementPaginationQuery = [
             'movement' => $movementKey,
@@ -2555,6 +2569,7 @@ $passkeys = $securityModule ? passkey_repository()->publicCredentialsForUser(cur
                                 ? (int) $rawMovementComplementId
                                 : 0;
                         $hasStoredMovementDocument = $movementInvoiceId > 0 || $movementComplementId > 0;
+                        $hasStoredMovementComplement = $movementComplementId > 0;
                         $matchedMovementInvoiceId = !$hasStoredMovementDocument
                             && (int) ($row['client_id'] ?? 0) === 13
                                 ? (int) ($row['matched_invoice_id'] ?? 0)
@@ -2568,6 +2583,12 @@ $passkeys = $securityModule ? passkey_repository()->publicCredentialsForUser(cur
                         }
                         $movementPendingInvoiceCount = max(0, (int) ($row['pending_invoice_count'] ?? 0));
                         $movementClientHasPendingInvoices = $movementPendingInvoiceCount > 0;
+                        $linkedPpdIssuer = (int) ($movementPpdInvoiceIssuers[$movementInvoiceId] ?? 0);
+                        $canComplementLinkedPpd = $hasStoredMovementDocument
+                            && $displayMovementInvoiceId === $movementInvoiceId
+                            && !$hasStoredMovementComplement
+                            && $linkedPpdIssuer > 0
+                            && ($clientPortal === null || $clientPortal->canIssue($linkedPpdIssuer));
                         ?>
                         <?php $canCreateMovementComplement = $hasMovementContextActions
                             && $canIssueFiscalDocuments
@@ -2576,7 +2597,7 @@ $passkeys = $securityModule ? passkey_repository()->publicCredentialsForUser(cur
                             && abs((float) ($row['monto'] ?? 0)) > 0.005
                             && (int) ($row['client_id'] ?? 0) > 0
                             && (int) ($row['company_id'] ?? 0) > 0
-                            && !$hasStoredMovementDocument
+                            && (!$hasStoredMovementDocument || $canComplementLinkedPpd)
                             && $matchedMovementInvoiceId <= 0; ?>
                         <?php $canCreateMovementInvoice = $hasMovementContextActions
                             && $canIssueFiscalDocuments
@@ -2762,7 +2783,7 @@ $passkeys = $securityModule ? passkey_repository()->publicCredentialsForUser(cur
                                             </form>
                                             <?php if ($hasMovementContextMenu): ?>
                                                 <button type="button" class="record-menu-trigger" data-record-menu-trigger aria-label="Abrir acciones del movimiento #<?= e($row['id']) ?>">•••</button>
-                                                <div class="record-action-source" hidden><?php if ($displayMovementInvoiceId > 0 || $movementComplementId > 0): ?><?php if ($displayMovementInvoiceId > 0): ?><a data-record-action data-action-label="Mostrar factura" data-action-icon="document" href="?document=invoice_pdf&amp;id=<?= e($displayMovementInvoiceId) ?>" target="_blank" rel="noopener">Mostrar factura</a><?php endif; ?><?php if ($movementComplementId > 0): ?><a data-record-action data-action-label="Mostrar complemento" data-action-icon="receipt" href="?complement=detail&amp;id=<?= e($movementComplementId) ?>">Mostrar complemento</a><?php endif; ?><?php else: ?><?php if ($canAssignMovementDocument): ?><a data-record-action data-action-label="Asignar documento" data-action-icon="receipt" href="?<?= e(http_build_query($movementPaginationQuery + ['action'=>'assign-document','payment_id'=>$row['id'],'page'=>$movementResult['page']])) ?>" target="_blank" rel="noopener" title="Abre en una pestaña nueva">Asignar documento</a><?php endif; ?><?php if ($canCreateMovementInvoice): ?><a data-record-action data-action-label="Hacer factura" data-action-icon="document" href="?invoice=create&amp;payment_id=<?= e($row['id']) ?>">Hacer factura</a><?php endif; ?><?php if ($canCreateMovementComplement): ?><a data-record-action data-action-label="Hacer complemento" data-action-icon="receipt" href="?complement=create&amp;payment_id=<?= e($row['id']) ?>">Hacer complemento</a><?php elseif ($movementComplementUnavailableWithoutDocuments): ?><button type="button" disabled data-record-action data-action-disabled data-action-label="Hacer complemento (Sin documentos)" data-action-icon="receipt">Hacer complemento (Sin documentos)</button><?php endif; ?><?php endif; ?></div>
+                                                <?php require __DIR__ . '/views/movement-fiscal-actions.php'; ?>
                                                 <?php if ($canMarkMovementWithoutDocument): ?>
                                                     <div class="record-action-source" hidden><form method="post" data-confirm="¿Confirmas que el movimiento #<?= e($row['id']) ?> no requiere factura, complemento ni otro documento? Dejará de aparecer en Movimientos asignados y en sus conteos." data-confirm-title="Movimiento sin documento"><input type="hidden" name="csrf_token" value="<?= e(csrf_token()) ?>"><input type="hidden" name="action" value="movement_mark_without_document"><input type="hidden" name="payment_id" value="<?= e($row['id']) ?>"><input type="hidden" name="return_url" value="<?= e($movementReturnUrl) ?>"><button type="submit" data-record-action data-action-label="Movimiento sin documento" data-action-icon="—">Movimiento sin documento</button></form></div>
                                                 <?php endif; ?>
@@ -2775,7 +2796,7 @@ $passkeys = $securityModule ? passkey_repository()->publicCredentialsForUser(cur
                                         </form>
                                     <?php elseif ($hasMovementContextMenu): ?>
                                         <button type="button" class="record-menu-trigger" data-record-menu-trigger aria-label="Abrir acciones del movimiento #<?= e($row['id']) ?>">•••</button>
-                                        <div class="record-action-source" hidden><?php if ($displayMovementInvoiceId > 0 || $movementComplementId > 0): ?><?php if ($displayMovementInvoiceId > 0): ?><a data-record-action data-action-label="Mostrar factura" data-action-icon="document" href="?document=invoice_pdf&amp;id=<?= e($displayMovementInvoiceId) ?>" target="_blank" rel="noopener">Mostrar factura</a><?php endif; ?><?php if ($movementComplementId > 0): ?><a data-record-action data-action-label="Mostrar complemento" data-action-icon="receipt" href="?complement=detail&amp;id=<?= e($movementComplementId) ?>">Mostrar complemento</a><?php endif; ?><?php else: ?><?php if ($canAssignMovementDocument): ?><a data-record-action data-action-label="Asignar documento" data-action-icon="receipt" href="?<?= e(http_build_query($movementPaginationQuery + ['action'=>'assign-document','payment_id'=>$row['id'],'page'=>$movementResult['page']])) ?>" target="_blank" rel="noopener" title="Abre en una pestaña nueva">Asignar documento</a><?php endif; ?><?php if ($canCreateMovementInvoice): ?><a data-record-action data-action-label="Hacer factura" data-action-icon="document" href="?invoice=create&amp;payment_id=<?= e($row['id']) ?>">Hacer factura</a><?php endif; ?><?php if ($canCreateMovementComplement): ?><a data-record-action data-action-label="Hacer complemento" data-action-icon="receipt" href="?complement=create&amp;payment_id=<?= e($row['id']) ?>">Hacer complemento</a><?php elseif ($movementComplementUnavailableWithoutDocuments): ?><button type="button" disabled data-record-action data-action-disabled data-action-label="Hacer complemento (Sin documentos)" data-action-icon="receipt">Hacer complemento (Sin documentos)</button><?php endif; ?><?php endif; ?></div>
+                                        <?php require __DIR__ . '/views/movement-fiscal-actions.php'; ?>
                                         <?php if ($canMarkMovementWithoutDocument): ?>
                                             <div class="record-action-source" hidden><form method="post" data-confirm="¿Confirmas que el movimiento #<?= e($row['id']) ?> no requiere factura, complemento ni otro documento? Dejará de aparecer en Movimientos asignados y en sus conteos." data-confirm-title="Movimiento sin documento"><input type="hidden" name="csrf_token" value="<?= e(csrf_token()) ?>"><input type="hidden" name="action" value="movement_mark_without_document"><input type="hidden" name="payment_id" value="<?= e($row['id']) ?>"><input type="hidden" name="return_url" value="<?= e($movementReturnUrl) ?>"><button type="submit" data-record-action data-action-label="Movimiento sin documento" data-action-icon="—">Movimiento sin documento</button></form></div>
                                         <?php endif; ?>
@@ -4922,9 +4943,11 @@ $passkeys = $securityModule ? passkey_repository()->publicCredentialsForUser(cur
         }
     };
 
+    const prefillUuid = complementForm?.dataset.prefillInvoiceUuid;
+    const hasLinkedPaymentInvoice = Boolean(prefillUuid && complementForm?.dataset.prefillPaymentMaximum);
     const clearComplementLines = () => {
         const sourceInvoice = complementForm?.querySelector('[name="source_invoice_id"]');
-        if (sourceInvoice) sourceInvoice.value = '0';
+        if (sourceInvoice && !hasLinkedPaymentInvoice) sourceInvoice.value = '0';
         complementLines?.replaceChildren();
         recalculateComplement();
     };
@@ -4946,13 +4969,13 @@ $passkeys = $securityModule ? passkey_repository()->publicCredentialsForUser(cur
         clearComplementLines();
         if (pendingInvoicesPanel && complementCompany.value && complementReceiver.value) {
             void loadPendingInvoices();
+            if (hasLinkedPaymentInvoice) void addComplementLine(prefillUuid, 'strict', true);
         } else {
             hidePendingInvoices();
         }
     });
     if (complementLines) {
         void loadPendingInvoices();
-        const prefillUuid = complementForm?.dataset.prefillInvoiceUuid;
         if (prefillUuid && complementReceiver?.value) void addComplementLine(prefillUuid, 'strict', true);
 
         const capture = document.getElementById('complementUuidCapture');

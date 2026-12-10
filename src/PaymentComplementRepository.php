@@ -176,6 +176,42 @@ final class PaymentComplementRepository
         return $this->findInvoice('f.id = :value', $id);
     }
 
+    public function linkedPpdInvoiceIssuers(array $references): array
+    {
+        $ids = array_values(array_unique(array_filter(array_map([Movements::class, 'invoiceDocumentId'], $references))));
+        if ($ids === []) {
+            return [];
+        }
+
+        $placeholders = implode(', ', array_fill(0, count($ids), '?'));
+        $query = $this->pdo->prepare("SELECT f.id, f.razon FROM facturas f
+            WHERE f.id IN ($placeholders) AND f.metodo_pago = 2 AND COALESCE(f.status, '') <> 'Cancelado'"
+            . ($this->portal?->scope('f.nombre') ?? ''));
+        $query->execute($ids);
+        return $query->fetchAll(PDO::FETCH_KEY_PAIR);
+    }
+
+    private function paymentSourceInvoiceId(array $payment): int
+    {
+        if (strcasecmp(trim((string) $payment['tipo_movimiento']), 'Retiro') === 0) {
+            throw new RuntimeException('Los retiros no se pueden relacionar con complementos de pago.');
+        }
+        if (self::positiveIntegerReference($payment['id_factura_res'] ?? null) > 0) {
+            throw new RuntimeException('El movimiento ya está relacionado con un complemento de pago.');
+        }
+
+        $invoiceReference = (int) ($payment['id_factura'] ?? 0);
+        if ($invoiceReference <= 0) {
+            return 0;
+        }
+        $issuers = $this->linkedPpdInvoiceIssuers([$invoiceReference]);
+        if (!isset($issuers[$invoiceReference])) {
+            throw new RuntimeException('La factura asociada al movimiento debe ser PPD y estar vigente para crear un complemento.');
+        }
+        $this->portal?->assertCompany((int) $issuers[$invoiceReference]);
+        return $invoiceReference;
+    }
+
     public function paymentPrefill(int $paymentId): array
     {
         if ($paymentId <= 0) {
@@ -207,15 +243,7 @@ final class PaymentComplementRepository
         if (!$payment) {
             throw new RuntimeException('El movimiento ya no está asignado o no está disponible para complementos.');
         }
-        if (strcasecmp(trim((string) ($payment['tipo_movimiento'] ?? '')), 'Retiro') === 0) {
-            throw new RuntimeException('Los retiros no se pueden relacionar con complementos de pago.');
-        }
-        if ((int) ($payment['id_factura'] ?? 0) > 0) {
-            throw new RuntimeException('El movimiento ya está relacionado con una factura.');
-        }
-        if (self::positiveIntegerReference($payment['id_factura_res'] ?? null) > 0) {
-            throw new RuntimeException('El movimiento ya está relacionado con un complemento de pago.');
-        }
+        $sourceInvoiceId = $this->paymentSourceInvoiceId($payment);
 
         $clientId = (int) $payment['client_id'];
         $companyId = (int) $payment['company_id'];
@@ -228,6 +256,7 @@ final class PaymentComplementRepository
         }
         return [
             'id' => (int) $payment['id'],
+            'source_invoice_id' => $sourceInvoiceId,
             'client_id' => $clientId,
             'company_id' => $companyId,
             'cliente' => (string) $payment['cliente'],
@@ -309,7 +338,7 @@ final class PaymentComplementRepository
             f.xml_firmado, f.retencion_transporte, f.xml_total, f.xml_subtotal,
             f.nombre AS client_id, f.razon AS company_id, f.id_clave_corta AS receiver_id,
             f.metodo_pago, c.nombre AS cliente, e.razon AS empresa, cc.clave_corta,
-            cc.razon_social AS receptor,
+            cc.razon_social AS receptor, cc.rfc AS receiver_rfc,
             COALESCE(SUM(rel.monto), 0) AS pagado, COALESCE(MAX(rel.num_pago), 0) + 1 AS siguiente_parcialidad
             FROM facturas f
             INNER JOIN clientes c ON c.id = f.nombre
@@ -318,7 +347,7 @@ final class PaymentComplementRepository
             LEFT JOIN facturar_rel_complementos rel ON rel.id_factura = f.id
             WHERE ' . $condition . ($this->portal?->scope('f.nombre') ?? '') . '
             GROUP BY f.id, f.uuid, f.serie, f.folio, f.total_iva, f.nombre, f.razon,
-                f.id_clave_corta, f.metodo_pago, c.nombre, e.razon, cc.clave_corta, cc.razon_social
+                f.id_clave_corta, f.metodo_pago, c.nombre, e.razon, cc.clave_corta, cc.razon_social, cc.rfc
             ORDER BY f.id DESC LIMIT 1');
         $query->execute(['value' => $value]);
         $row = $query->fetch();
@@ -396,6 +425,7 @@ final class PaymentComplementRepository
             $this->assertReference('formas_pago', $formId, 'forma de pago');
             $this->receiverRfcForClient($clientId, $receiverId);
             $paymentMaximum = null;
+            $linkedInvoiceId = 0;
             if ($paymentId > 0) {
                 $scope = $this->portal?->scope('p.nombre') ?? '';
                 $payment = $this->pdo->prepare("SELECT p.id, p.tipo_movimiento, p.id_factura, p.id_factura_res,
@@ -413,14 +443,9 @@ final class PaymentComplementRepository
                 if (!$paymentRow) {
                     throw new RuntimeException('El movimiento de pago ya no está asignado o no está disponible.');
                 }
-                if (strcasecmp(trim((string) ($paymentRow['tipo_movimiento'] ?? '')), 'Retiro') === 0) {
-                    throw new RuntimeException('Los retiros no se pueden relacionar con complementos de pago.');
-                }
-                if ((int) ($paymentRow['id_factura'] ?? 0) > 0) {
-                    throw new RuntimeException('El movimiento ya está relacionado con una factura.');
-                }
-                if (self::positiveIntegerReference($paymentRow['id_factura_res'] ?? null) > 0) {
-                    throw new RuntimeException('El movimiento ya está relacionado con un complemento de pago.');
+                $linkedInvoiceId = $this->paymentSourceInvoiceId($paymentRow);
+                if ($linkedInvoiceId > 0) {
+                    $sourceInvoiceId = $linkedInvoiceId;
                 }
                 $used = $this->pdo->prepare("SELECT COALESCE(SUM(total_factura), 0)
                     FROM facturas_complementos
@@ -433,7 +458,7 @@ final class PaymentComplementRepository
             }
 
             $invoiceQuery = $this->pdo->prepare('SELECT id, uuid, serie, folio, total_iva, nombre,
-                razon, id_clave_corta, metodo_pago, xml_firmado, retencion_transporte,
+                razon, id_clave_corta, metodo_pago, status, xml_firmado, retencion_transporte,
                 xml_total, xml_subtotal FROM facturas WHERE UPPER(uuid) = :uuid'
                 . ($this->portal?->scope('nombre') ?? '') . '
                 ORDER BY id DESC LIMIT 1 FOR UPDATE');
@@ -461,6 +486,9 @@ final class PaymentComplementRepository
                 }
                 if ((int) $invoice['metodo_pago'] !== 2) {
                     throw new RuntimeException('La factura ' . $uuid . ' no usa el método PPD.');
+                }
+                if ((int) $invoice['id'] === $linkedInvoiceId && strcasecmp((string) $invoice['status'], 'Cancelado') === 0) {
+                    throw new RuntimeException('La factura PPD asociada al movimiento está cancelada.');
                 }
                 if ((int) $invoice['razon'] !== $companyId) {
                     throw new RuntimeException('La factura ' . $uuid . ' no corresponde a la empresa emisora seleccionada.');
