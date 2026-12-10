@@ -13,7 +13,7 @@ $repository = new MovementRepository($pdo);
 $pdo->exec('CREATE TEMPORARY TABLE pagos (
     id INT NOT NULL PRIMARY KEY, nombre VARCHAR(30), status VARCHAR(40),
     id_factura INT, id_factura_res VARCHAR(30), empresa INT, banco VARCHAR(40),
-    monto DECIMAL(18,2), saldo_acreditable DECIMAL(18,2), tipo_movimiento VARCHAR(40),
+    monto DOUBLE, saldo_acreditable DECIMAL(18,2), tipo_movimiento VARCHAR(40),
     detalle TEXT, descripcion TEXT, descripcion_detallada TEXT,
     fecha_banco DATE, fecha_operacion DATE, fecha_captura DATE, fecha_asignacion DATETIME,
     usuario_asigna_fac INT, id_captura INT, nombre_corto VARCHAR(80), id_captura_edo_cta INT
@@ -90,4 +90,18 @@ if (count($portalRows) !== 2 || array_unique(array_map('intval', array_column($p
     throw new RuntimeException('La exportación del cliente debe respetar el alcance de su cartera.');
 }
 
-echo "Rangos de fecha de asignación y de banco verificados.\n";
+$pdo->exec("INSERT INTO pagos (id, nombre, status, id_factura, empresa, banco, monto, tipo_movimiento)
+    VALUES (504, '74', 'asignado', 0, 4, 'BBVA', 146585.520002, 'Deposito'),
+           (505, '74', 'asignado', 0, 4, 'BBVA', 146585.53, 'Deposito')");
+foreach (['146,585.52', '146585.52', '$146,585.52', '146.585,52'] as $search) {
+    $result = $repository->page('asignados', Movements::get('asignados'), $search, 1);
+    if ($result['total'] !== 1 || array_map('intval', array_column($result['rows'], 'id')) !== [504]) {
+        throw new RuntimeException("La búsqueda {$search} debe coincidir con el importe visible a dos decimales.");
+    }
+}
+$export = iterator_to_array($repository->assignedExportRows('146,585.52'));
+if (array_map('intval', array_column($export, 'id')) !== [504]) {
+    throw new RuntimeException('El Excel debe devolver el mismo movimiento que el listado.');
+}
+
+echo "Rangos de fecha y búsqueda por monto de movimientos asignados verificados.\n";

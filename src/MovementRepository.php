@@ -109,7 +109,7 @@ final class MovementRepository
         $searchableColumns = array_values(array_unique($searchableColumns));
         $params = [];
         $conditions = [];
-        $normalizedSearchAmount = null;
+        $amountComparison = null;
         if ($filterByClient) {
             $conditions[] = 'client_id = :client_id';
             $params['client_id'] = $clientId;
@@ -140,18 +140,21 @@ final class MovementRepository
             $textSearch = "CONCAT_WS(' ', {$searchColumns}) LIKE :search";
             $amount = self::moneySearchValue($search);
             if ($amount !== null && in_array('monto', $searchableColumns, true)) {
-                $conditions[] = "(`monto` = :search_amount OR {$textSearch})";
+                // Los importes heredados se guardan como DOUBLE y se muestran con dos decimales.
+                $amountComparison = $view === 'asignados' && round($amount, 2) === $amount
+                    ? 'CAST(`monto` AS DECIMAL(24,2)) = CAST(%s AS DECIMAL(24,2))'
+                    : '`monto` = %s';
+                $conditions[] = '(' . sprintf($amountComparison, ':search_amount') . " OR {$textSearch})";
                 $params['search_amount'] = $amount;
                 $params['search_amount_sort'] = $amount;
-                $normalizedSearchAmount = $amount;
             } else {
                 $conditions[] = $textSearch;
             }
             $params['search'] = '%' . $search . '%';
         }
         $where = $conditions === [] ? '' : ' WHERE ' . implode(' AND ', $conditions);
-        $order = $normalizedSearchAmount !== null
-            ? "(`monto` = :search_amount_sort) DESC, {$sort}"
+        $order = $amountComparison !== null
+            ? '(' . sprintf($amountComparison, ':search_amount_sort') . ") DESC, {$sort}"
             : $sort;
         return [$source, $where, $params, $order, $hasAppliedFilter];
     }
