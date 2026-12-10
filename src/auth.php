@@ -351,6 +351,9 @@ function auth_establish_session(array $user, string $method): string
 
     $returnTo = (string) ($_SESSION['auth_return_to'] ?? '');
     unset($_SESSION['auth_return_to']);
+    if ($returnTo === 'wiki/') {
+        return app_url('wiki/');
+    }
     return str_starts_with($returnTo, '?') ? app_url($returnTo) : app_url('/');
 }
 

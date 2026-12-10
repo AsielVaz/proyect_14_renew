@@ -8,7 +8,9 @@ Con Laragon, abrir `http://localhost/proyec_14/proyect_14/`. Esta ruta está cen
 
 La configuración local y las credenciales están en `.env`. `config/database.php` no contiene secretos y exige las variables `DB_HOST`, `DB_PORT`, `DB_DATABASE`, `DB_USERNAME` y `DB_PASSWORD`. El archivo `.env` está bloqueado por Apache y excluido de Git; `.env.example` sirve como plantilla sin credenciales reales.
 
-La aplicación debe publicarse con Apache (incluyendo `.htaccess`) o con reglas equivalentes en Nginx/IIS que permitan acceso público únicamente a `index.php` y `assets/`. No se debe exponer esta carpeta con el servidor integrado de PHP sin un router que bloquee `.env`, `src/`, `config/` y la documentación.
+La aplicación debe publicarse con Apache (incluyendo `.htaccess`) o con reglas equivalentes en Nginx/IIS que expongan únicamente `index.php`, `assets/` y la entrada autenticada `wiki/index.php`. No se debe exponer esta carpeta con el servidor integrado de PHP sin un router que bloquee `.env`, `src/`, `config/` y los archivos de documentación.
+
+La guía de usuarios se abre escribiendo `/wiki/` al final de la dirección base de Sistema 14. Usa la sesión del sistema y presenta los temas según el perfil autenticado.
 
 `DASHBOARD_CACHE_SECONDS` controla por cuántos segundos se reutilizan los indicadores globales dentro de la sesión. El valor recomendado es `30` cuando PHP y MariaDB están en servicios distintos; las listas y búsquedas siguen consultando datos actuales.
 

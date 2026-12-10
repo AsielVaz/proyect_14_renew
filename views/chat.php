@@ -1,9 +1,14 @@
 <dialog class="s14-chat" id="s14-chat" aria-labelledby="s14-chat-title" data-chat
     data-csrf="<?= e(csrf_token()) ?>">
     <header class="s14-chat-header">
-        <div>
-            <h2 id="s14-chat-title">Asistente de consultas</h2>
-            <p data-chat-scope>Facturas y movimientos · Solo lectura</p>
+        <div class="s14-chat-brand">
+            <span class="s14-chat-robot" aria-hidden="true">
+                <img src="<?= e(versioned_asset('assets/chat-assistant.svg')) ?>" width="52" height="52" alt="">
+            </span>
+            <div>
+                <h2 id="s14-chat-title">Asistente de consultas</h2>
+                <p data-chat-scope>Facturas y movimientos · Solo lectura</p>
+            </div>
         </div>
         <button type="button" class="button s14-chat-dismiss" data-chat-dismiss aria-label="Cerrar asistente">×</button>
     </header>

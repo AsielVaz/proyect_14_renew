@@ -1360,7 +1360,7 @@ $passkeys = $securityModule ? passkey_repository()->publicCredentialsForUser(cur
     <!-- theme.css contiene todos los tokens visuales; app.css define componentes. -->
     <link rel="stylesheet" href="assets/theme.css">
     <link rel="stylesheet" href="<?= e(versioned_asset('assets/app.css')) ?>">
-    <link rel="stylesheet" href="assets/chat.css">
+    <link rel="stylesheet" href="<?= e(versioned_asset('assets/chat.css')) ?>">
 </head>
 <body class="<?= $companyModule ? 'company-module' : '' ?><?= $companyView === 'list' ? ' company-directory-module' : '' ?><?= $companyView === 'detail' ? ' company-detail-module' : '' ?>">
 <a class="skip-link" href="#main-content">Saltar al contenido</a>
@@ -1497,6 +1497,7 @@ $passkeys = $securityModule ? passkey_repository()->publicCredentialsForUser(cur
         </div>
         <div class="topbar-actions">
             <?php if ($clientPortal === null): ?><button type="button" class="button" data-chat-open aria-haspopup="dialog" aria-controls="s14-chat">
+                <img class="s14-chat-launcher-logo" src="<?= e(versioned_asset('assets/chat-assistant.svg')) ?>" width="24" height="24" alt="">
                 Asistente
             </button><?php endif; ?>
             <button type="button" class="global-search-trigger" data-global-search-open aria-haspopup="dialog" aria-controls="global-search-dialog">
@@ -1952,7 +1953,7 @@ $passkeys = $securityModule ? passkey_repository()->publicCredentialsForUser(cur
         <?php else: ?>
             <?php $complementPage = max(1, (int) ($_GET['page'] ?? 1)); $complementSearch = trim((string) ($_GET['q'] ?? '')); [$complementFrom, $complementTo] = filter_date_range($_GET['from'] ?? '', $_GET['to'] ?? ''); $complementResult = payment_complement_repository()->paginate($complementSearch, $complementPage, 30, $complementFrom, $complementTo); $complementFilters = ['complement'=>'list','q'=>$complementSearch,'from'=>$complementFrom,'to'=>$complementTo]; ?>
             <section class="report-intro"><p>Complementos de recepción de pagos, sus facturas relacionadas y estado fiscal.</p><span class="operation-badge">CFDI tipo P</span></section>
-            <section class="panel"><div class="panel-heading list-tools"><div><p class="eyebrow">Facturación</p><h2>Complementos de pago</h2><p class="panel-copy"><?= number_format(count($complementResult['rows'])) ?> resultados en esta página</p></div><form method="get" class="report-filters document-filters"><input type="hidden" name="complement" value="list"><input type="search" name="q" value="<?= e($complementSearch) ?>" placeholder="ID, UUID, RFC, cliente…" aria-label="Buscar complementos"><label><span>Desde</span><input type="date" name="from" value="<?= e($complementFrom) ?>"></label><label><span>Hasta</span><input type="date" name="to" value="<?= e($complementTo) ?>"></label><button class="button">Filtrar</button><a class="button" href="?<?= e(http_build_query($complementFilters + ['export'=>'xlsx'])) ?>">Exportar a Excel</a><?php if ($complementSearch !== '' || $complementFrom !== '' || $complementTo !== ''): ?><a class="button subtle" href="?complement=list">Limpiar</a><?php endif; ?></form></div>
+                            <section class="panel"><div class="panel-heading list-tools"><div><p class="eyebrow">Facturación</p><h2>Complementos de pago</h2><p class="panel-copy"><?= number_format(count($complementResult['rows'])) ?> resultados en esta página</p></div><form method="get" class="report-filters document-filters"><input type="hidden" name="complement" value="list"><input type="search" name="q" value="<?= e($complementSearch) ?>" placeholder="ID, UUID, RFC, cliente…" aria-label="Buscar complementos"><label><span>Desde</span><input type="date" name="from" value="<?= e($complementFrom) ?>"></label><label><span>Hasta</span><input type="date" name="to" value="<?= e($complementTo) ?>"></label><button class="button primary document-search-submit" type="submit">Filtrar</button><a class="button" href="?<?= e(http_build_query($complementFilters + ['export'=>'xlsx'])) ?>">Exportar a Excel</a><?php if ($complementSearch !== '' || $complementFrom !== '' || $complementTo !== ''): ?><a class="button subtle" href="?complement=list">Limpiar</a><?php endif; ?></form></div>
                 <div class="table-wrap"><table class="movement-table invoice-table document-table"><thead><tr><th>ID / folio</th><th>Emisor</th><th>Receptor</th><th>Pago</th><th>Total</th><th>Timbrar</th><th>Estado / acciones</th></tr></thead><tbody><?php foreach ($complementResult['rows'] as $row): ?><?php $complementStamped = trim((string) ($row['uuid'] ?? '')) !== ''; $canStampComplement = $clientPortal === null || $clientPortal->canIssue((int) $row['company_id']); ?><tr data-record-row data-record-kind="complement" data-record-id="<?= e($row['id']) ?>">
                     <td><span class="movement-cell-main">#<?= e($row['id']) ?></span><span class="movement-cell-secondary"><?= e(($row['serie'] ?? 'P') . ($row['folio_interno'] ?? $row['folio'] ?? '')) ?></span><span class="movement-cell-secondary"><b>Fecha:</b> <time datetime="<?= e($row['fecha_pago'] ?? '') ?>"><?= e(display_date($row['fecha_pago'] ?? '', true)) ?></time></span></td>
                     <td><span class="movement-cell-main"><?= e($row['empresa'] ?: '—') ?></span><span class="movement-cell-secondary"><?= e($row['facturas_relacionadas']) ?> factura(s)</span></td>
@@ -2141,7 +2142,7 @@ $passkeys = $securityModule ? passkey_repository()->publicCredentialsForUser(cur
                             <label><span>Desde</span><input type="date" name="from" value="<?= e($invoiceFrom) ?>"></label>
                             <label><span>Hasta</span><input type="date" name="to" value="<?= e($invoiceTo) ?>"></label>
                         </div>
-                        <button class="button" type="submit">Filtrar</button>
+                        <button class="button primary document-search-submit" type="submit">Filtrar</button>
                         <a class="button" href="?<?= e(http_build_query($invoiceToggleFilters)) ?>"><?= $invoicePendingOnly ? 'Quitar filtro de pendientes' : 'Ver facturas pendientes (' . number_format($invoicePendingCount) . ')' ?></a>
                         <a class="button<?= $invoiceAutomaticOnly ? ' primary' : '' ?>" href="?<?= e(http_build_query($invoiceToggleAutomatic)) ?>"><?= $invoiceAutomaticOnly ? 'Quitar filtro de automáticas' : 'Solo automáticas' ?></a>
                         <?php if ($invoicePaymentStatus !== ''): ?><a class="button subtle" href="?<?= e(http_build_query($invoiceClearPaymentStatus)) ?>">Quitar filtro de saldo</a><?php endif; ?>
@@ -6022,7 +6023,7 @@ $passkeys = $securityModule ? passkey_repository()->publicCredentialsForUser(cur
 <script src="assets/movement-highlights.js"></script>
 <script src="assets/wallet-balance.js"></script>
 <script src="assets/global-search.js"></script>
-<script src="assets/chat.js"></script>
+<script src="<?= e(versioned_asset('assets/chat.js')) ?>"></script>
 <script src="assets/company-directory.js"></script>
 <script src="assets/searchable-select.js"></script>
 <script src="assets/manual-email.js"></script>

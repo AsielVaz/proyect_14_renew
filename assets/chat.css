@@ -26,6 +26,21 @@
 }
 
 .s14-chat-header { padding: 16px 22px; }
+.s14-chat-brand { display: flex; min-width: 0; align-items: center; gap: 12px; }
+.s14-chat-brand img, .s14-chat-launcher-logo { flex: none; display: block; }
+.s14-chat-launcher-logo { margin-inline-end: 6px; }
+.s14-chat-robot { position: relative; flex: none; }
+
+@media (prefers-reduced-motion: no-preference) {
+    .s14-chat[data-working="true"] .s14-chat-robot::after {
+        position: absolute;
+        inset: 0;
+        border-radius: 9px;
+        background: #080808 url("chat-assistant-working.gif") center / contain no-repeat;
+        content: "";
+    }
+}
+
 .s14-chat-header h2 { margin: 0; font-size: 1.32rem; }
 .s14-chat-header p { margin: 3px 0 0; color: var(--color-muted); }
 .s14-chat-dismiss { min-width: 44px; min-height: 44px; font-size: 1.4rem; }

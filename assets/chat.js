@@ -298,6 +298,7 @@
         if (!text || closed || !hydrated || busy) return;
         input.value = '';
         work(async () => {
+            dialog.dataset.working = 'true';
             try {
                 if (retry?.text !== text || retry?.id !== active) {
                     const bytes = crypto.getRandomValues(new Uint8Array(16));
@@ -322,6 +323,8 @@
                     }
                 }
                 throw error;
+            } finally {
+                delete dialog.dataset.working;
             }
             await loadList();
         }, 'Consultando con sistema 14').then(focusInput);

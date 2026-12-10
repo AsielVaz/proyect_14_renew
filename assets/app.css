@@ -1241,6 +1241,16 @@ textarea:focus {
     min-width: 190px;
 }
 
+.document-filters > .button.primary.document-search-submit {
+    border-color: var(--color-label);
+    background: var(--color-label);
+}
+
+.document-filters > .button.primary.document-search-submit:hover {
+    border-color: var(--color-warning);
+    background: var(--color-warning);
+}
+
 .invoice-date-range {
     display: flex;
     flex-wrap: wrap;
