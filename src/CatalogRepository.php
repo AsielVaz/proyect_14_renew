@@ -6,6 +6,7 @@ namespace App;
 
 use PDO;
 use RuntimeException;
+use Throwable;
 
 final class CatalogRepository
 {
@@ -78,7 +79,19 @@ final class CatalogRepository
         return $query->fetch() ?: null;
     }
 
-    public function save(array $catalog, array $input, ?int $id, array $files = []): int
+    public function save(array $catalog, array $input, ?int $id, int $operatorId, array $files = []): int
+    {
+        return $this->transaction(function () use ($catalog, $input, $id, $operatorId, $files): int {
+            [$savedId, $changed] = $this->persist($catalog, $input, $id, $files);
+            if ($changed) {
+                $this->logChange($catalog, $operatorId, $id === null ? 'Creó' : 'Modificó', $savedId);
+            }
+            return $savedId;
+        });
+    }
+
+    /** @return array{int, bool} */
+    private function persist(array $catalog, array $input, ?int $id, array $files): array
     {
         $values = [];
         foreach ($catalog['fields'] as $name => $field) {
@@ -154,7 +167,7 @@ final class CatalogRepository
             $params['record_id'] = $id;
             $query = $this->pdo->prepare("UPDATE {$table} SET " . implode(', ', $assignments) . ' WHERE id = :record_id');
             $query->execute($params);
-            return $id;
+            return [$id, $query->rowCount() > 0];
         }
 
         $sqlDefaults = [];
@@ -179,7 +192,7 @@ final class CatalogRepository
             "INSERT INTO {$table} (" . implode(', ', array_map([$this, 'identifier'], $columns)) . ') VALUES (' . implode(', ', $placeholders) . ')'
         );
         $query->execute($params);
-        return (int) $this->pdo->lastInsertId();
+        return [(int) $this->pdo->lastInsertId(), true];
     }
 
     /**
@@ -196,24 +209,14 @@ final class CatalogRepository
         array $companyRelations,
         int $operatorId,
     ): int {
-        $startedTransaction = !$this->pdo->inTransaction();
-        if ($startedTransaction) {
-            $this->pdo->beginTransaction();
-        }
-
-        try {
-            $savedId = $this->save($catalog, $input, $id, $files);
-            $this->syncUserCompanies($savedId, $companyRelations, $operatorId);
-            if ($startedTransaction) {
-                $this->pdo->commit();
+        return $this->transaction(function () use ($catalog, $input, $id, $files, $companyRelations, $operatorId): int {
+            [$savedId, $changed] = $this->persist($catalog, $input, $id, $files);
+            $relationsChanged = $this->syncUserCompanies($savedId, $companyRelations, $operatorId);
+            if ($changed || $relationsChanged) {
+                $this->logChange($catalog, $operatorId, $id === null ? 'Creó' : 'Modificó', $savedId);
             }
             return $savedId;
-        } catch (\Throwable $exception) {
-            if ($startedTransaction && $this->pdo->inTransaction()) {
-                $this->pdo->rollBack();
-            }
-            throw $exception;
-        }
+        });
     }
 
     /** @return list<array{id: int, razon: string, rfc: string, tipo_rel: int}> */
@@ -240,7 +243,7 @@ final class CatalogRepository
     }
 
     /** @param array<int, mixed> $companyRelations */
-    private function syncUserCompanies(int $userId, array $companyRelations, int $operatorId): void
+    private function syncUserCompanies(int $userId, array $companyRelations, int $operatorId): bool
     {
         if ($userId <= 0 || $operatorId <= 0) {
             throw new RuntimeException('No fue posible identificar al usuario o al operador.');
@@ -275,6 +278,7 @@ final class CatalogRepository
         $toDelete = array_values(array_intersect($current, array_keys($relations, 0, true)));
         $toInsert = array_values(array_diff($selected, $current));
         $toUpdate = array_values(array_unique(array_intersect($selected, $current)));
+        $changed = $toDelete !== [] || $toInsert !== [];
 
         if ($toDelete !== []) {
             $placeholders = implode(',', array_fill(0, count($toDelete), '?'));
@@ -304,8 +308,10 @@ final class CatalogRepository
             foreach ($toUpdate as $companyId) {
                 $type = $relations[$companyId];
                 $update->execute([$type, $userId, $companyId, $type]);
+                $changed = $changed || $update->rowCount() > 0;
             }
         }
+        return $changed;
     }
 
     private function storeUploadedImage(mixed $file, array $field): string
@@ -351,13 +357,42 @@ final class CatalogRepository
         return \app_url($relativeDirectory . '/' . $filename);
     }
 
-    public function delete(array $catalog, int $id): void
+    public function delete(array $catalog, int $id, int $operatorId): void
     {
-        $table = $this->identifier($catalog['table']);
-        $query = $this->pdo->prepare("DELETE FROM {$table} WHERE id = :id");
-        $query->execute(['id' => $id]);
-        if ($query->rowCount() === 0) {
-            throw new RuntimeException('El registro ya no existe.');
+        $this->transaction(function () use ($catalog, $id, $operatorId): void {
+            $table = $this->identifier($catalog['table']);
+            $query = $this->pdo->prepare("DELETE FROM {$table} WHERE id = :id");
+            $query->execute(['id' => $id]);
+            if ($query->rowCount() === 0) {
+                throw new RuntimeException('El registro ya no existe.');
+            }
+            $this->logChange($catalog, $operatorId, 'Eliminó', $id);
+        });
+    }
+
+    private function logChange(array $catalog, int $operatorId, string $action, int $id): void
+    {
+        $module = 'Catálogos / ' . ($catalog['label'] ?? $catalog['table']);
+        GeneralLog::record($this->pdo, $operatorId, $module, $action . ' el registro #' . $id . '.');
+    }
+
+    private function transaction(callable $operation): mixed
+    {
+        $startedTransaction = !$this->pdo->inTransaction();
+        if ($startedTransaction) {
+            $this->pdo->beginTransaction();
+        }
+        try {
+            $result = $operation();
+            if ($startedTransaction) {
+                $this->pdo->commit();
+            }
+            return $result;
+        } catch (Throwable $exception) {
+            if ($startedTransaction && $this->pdo->inTransaction()) {
+                $this->pdo->rollBack();
+            }
+            throw $exception;
         }
     }
 

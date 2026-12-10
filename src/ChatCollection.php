@@ -193,10 +193,14 @@ final class ChatCollection
         $show = '(?:(?:cual es|cual fue|cuales son|dime|dame|muestra|muestrame|busca|consulta|ver) )?';
         $amount = '-?(?:\d{1,3}(?:,\d{3})+|\d{1,12})(?:\.\d{1,2})?';
         if (preg_match("~^(?:(?:busca(?:r|me)?|encuentra|muestra(?:me)?|consulta(?:r)?|dame|hay) )?{$article}"
-            . "(facturas?|movimientos?|pagos?) (?:por |de |con )?(?:(?:monto|importe)(?: de| por)?[ :]+)?"
+            . "(facturas?|(?:movimientos?|pagos?)(?: asignados?)?) (?:por |de |con )?(?:(?:monto|importe)(?: de| por)?[ :]+)?"
             . "\\$? *({$amount})(?: *(?:pesos|mxn))?$~", $text, $match)) {
             $tool = str_starts_with($match[1], 'factura') ? 'buscar_facturas' : 'consultar_pagos';
-            return self::make($tool, ['monto' => (float) str_replace(',', '', $match[2])] + $period + $company, 'lista');
+            $filters = ['monto' => (float) str_replace(',', '', $match[2])] + $period + $company;
+            if (preg_match('/ asignados?$/', $match[1])) {
+                $filters['vista'] = 'asignados';
+            }
+            return self::make($tool, $filters, 'lista');
         }
         $list = '(?:lista|listame|listar|enumera|enumerame|enumerar|muestra|muestrame|dame|consulta|ver)';
         foreach (self::RESOURCES as $tool => [$noun]) {

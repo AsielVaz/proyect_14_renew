@@ -92,17 +92,6 @@
     });
     search?.addEventListener('input', applySearch);
 
-    editor.querySelectorAll('[data-user-companies]').forEach((button) => {
-        button.addEventListener('click', () => {
-            const relation = button.dataset.userCompanies;
-            options.filter((option) => !option.hidden && !option.classList.contains('is-filtered-out')).forEach((option) => {
-                option.querySelector(`input[type="radio"][value="${relation}"]`).checked = true;
-                updateOption(option);
-            });
-            updateCount();
-        });
-    });
-
     updateCount();
     applySearch();
 })();

@@ -28,6 +28,10 @@ $pdo->exec('CREATE TEMPORARY TABLE s14_movimiento_auditoria (
     datos LONGTEXT NULL,
     created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
 )');
+$pdo->exec('CREATE TEMPORARY TABLE log_general (
+    id INT AUTO_INCREMENT PRIMARY KEY, id_usuario INT, modulo VARCHAR(100), accion VARCHAR(512),
+    fecha DATETIME DEFAULT CURRENT_TIMESTAMP
+) ENGINE=InnoDB');
 
 $pdo->exec("INSERT INTO usuarios (id, tipo) VALUES (1, 'administrador'), (2, 'operador'), (3, 'administrador_b')");
 $pdo->exec('ALTER TABLE pagos ADD tipo_movimiento VARCHAR(40) NULL');
@@ -84,4 +88,10 @@ if ((int) $pdo->query('SELECT COALESCE(id_factura, 0) FROM pagos WHERE id = 104'
     throw new RuntimeException('Se modificó un movimiento después de rechazar al administrador_b.');
 }
 
-echo "7 comprobaciones de movimiento sin documento superadas.\n";
+$entries = $pdo->query('SELECT id_usuario, modulo, accion, fecha FROM log_general')->fetchAll();
+if (count($entries) !== 1 || (int) $entries[0]['id_usuario'] !== 1 || $entries[0]['modulo'] !== 'Movimientos asignados'
+    || !str_contains($entries[0]['accion'], '#101') || empty($entries[0]['fecha'])) {
+    throw new RuntimeException('El log general solo debe registrar la marca exitosa con su operador y fecha.');
+}
+
+echo "8 comprobaciones de movimiento sin documento superadas.\n";

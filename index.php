@@ -1151,10 +1151,10 @@ try {
                         $_POST['company_relations'] ?? [],
                         current_operator_id()
                     )
-                    : repository()->save($catalog, $_POST, $recordId, $_FILES);
+                    : repository()->save($catalog, $_POST, $recordId, current_operator_id(), $_FILES);
                 flash('success', 'Registro guardado correctamente (ID ' . $savedId . ').');
             } elseif ($postAction === 'delete') {
-                repository()->delete($catalog, (int) ($_POST['id'] ?? 0));
+                repository()->delete($catalog, (int) ($_POST['id'] ?? 0), current_operator_id());
                 flash('success', 'Registro eliminado correctamente.');
             } else {
                 throw new RuntimeException('Acción no permitida.');
@@ -3270,12 +3270,6 @@ $passkeys = $securityModule ? passkey_repository()->publicCredentialsForUser(cur
                                 <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6"/><path d="m16 16 4 4"/></svg>
                                 <input type="search" placeholder="Buscar por razón social o RFC…" autocomplete="off" data-user-company-search>
                             </label>
-                            <div class="user-company-actions" role="group" aria-label="Cambiar empresas visibles">
-                                <span>Aplicar a visibles</span>
-                                <?php foreach ($companyRelationLabels as $relationType => $relationLabel): ?>
-                                    <button type="button" class="button" data-user-companies="<?= $relationType ?>"><?= e($relationLabel) ?></button>
-                                <?php endforeach; ?>
-                            </div>
                         </div>
                         <div class="user-company-grid" data-user-company-grid>
                             <?php foreach ($userCompanyOptions as $company): ?>

@@ -90,7 +90,7 @@ final class ChatQueries
             'detalle_factura' => ['Factura exacta, usuario creador, conceptos, tratamiento fiscal, complementos, pagos y saldo PPD si es verificable.', $id, ['id']],
             'buscar_complementos' => ['Busca complementos de pago por ID, folio, UUID, importe o filtros.', $common + $uuid + $amount + $listing, []],
             'detalle_complemento' => ['Complemento exacto, facturas, montos aplicados y movimiento asociado.', $id, ['id']],
-            'consultar_pagos' => ['Busca depósitos, retiros y comisiones en Movimientos por ID de pago, referencia, cartera o documento autorizado.', [
+            'consultar_pagos' => ['Busca depósitos, retiros y comisiones en Movimientos por ID de pago, monto, referencia, cartera o documento autorizado. La búsqueda por monto en asignados admite una diferencia de hasta cinco centavos.', [
                 'factura_id' => ['type' => 'integer', 'description' => 'ID exacto de la factura previamente identificada'],
                 'cliente_id' => ['type' => 'integer', 'description' => 'ID interno exacto de la cartera'],
                 'vista' => ['type' => 'string', 'enum' => ['asignados', 'sin-asignar', 'cartera'],
@@ -516,7 +516,7 @@ final class ChatQueries
         $where .= self::condition($filters, [
             'id' => 'f.id', 'empresa_id' => 'f.razon', 'uuid' => 'UPPER(TRIM(f.uuid))', 'folio' => ["CONCAT_WS('', f.serie, f.folio)", 'CAST(f.folio AS CHAR)', "CONCAT_WS('-', f.serie, f.folio)"],
             'empresa' => 'e.razon', 'cliente' => 'c.nombre', 'fecha' => 'f.fecha', 'monto' => ['f.total_iva'],
-        ], $params, !$pending && self::looksUpAmount($filters));
+        ], $params, !$pending && self::looksUpAmount($filters) ? '1.00' : null);
         if (isset($filters['referencia_factura'])) {
             $reference = $filters['referencia_factura'];
             if (!ctype_digit($reference) || strlen($reference) > 10) {
@@ -646,10 +646,11 @@ final class ChatQueries
         $bankCode = "UPPER(TRIM(COALESCE(p.banco,'')))";
         $bankCompany = self::BANK_COMPANY;
         $bankScope = $access->conditions($bankCompany, self::BANK_CLIENT, $params, false);
+        $amountTolerance = ($filters['vista'] ?? 'asignados') === 'asignados' ? '0.05' : '1.00';
         $where = $this->paymentScope($access, $params) . self::condition($filters, [
             'id' => 'p.id', 'empresa_id' => $company, 'empresa' => 'e.razon', 'cliente' => 'cl.nombre', 'cliente_id' => 'CAST(p.nombre AS UNSIGNED)', 'fecha' => $date, 'monto' => ['p.monto'],
             'texto' => ['p.descripcion', 'p.descripcion_detallada', 'p.detalle', 'ce.referencia'],
-        ], $params, self::looksUpAmount($filters));
+        ], $params, self::looksUpAmount($filters) ? $amountTolerance : null);
         if ($walletWithdrawal && !isset($filters['cliente_id']) && isset($filters['cliente'])
             && $this->hasExactWalletName($filters['cliente'], $access)) {
             $exact = ChatAccess::bind($params, mb_strtolower($filters['cliente']));
@@ -1323,10 +1324,10 @@ final class ChatQueries
     private static function amountDistance(string $column, string $amount, array &$params): string
     {
         $target = ChatAccess::bind($params, $amount);
-        return "ABS(ROUND({$column}, 2) - CAST({$target} AS DECIMAL(15,2)))";
+        return "ABS(CAST({$column} AS DECIMAL(24,2)) - CAST({$target} AS DECIMAL(24,2)))";
     }
 
-    public static function condition(array $filters, array $columns, array &$params, bool $nearbyAmount = false): string
+    public static function condition(array $filters, array $columns, array &$params, ?string $amountTolerance = null): string
     {
         $conditions = [];
         foreach ($filters as $key => $value) {
@@ -1335,8 +1336,9 @@ final class ChatQueries
                 foreach ($columns[$key] as $column) {
                     $matches[] = match ($key) {
                         'folio' => $column . ' = ' . ChatAccess::bind($params, $value),
-                        'monto' => $nearbyAmount
-                            ? self::amountDistance($column, $value, $params) . ' <= 1.00'
+                        'monto' => $amountTolerance !== null
+                            ? self::amountDistance($column, $value, $params)
+                                . ' <= CAST(' . ChatAccess::bind($params, $amountTolerance) . ' AS DECIMAL(24,2))'
                             : 'ROUND(' . $column . ', 2) = CAST(' . ChatAccess::bind($params, $value) . ' AS DECIMAL(15,2))',
                         'texto' => self::contains($column, $value, $params),
                     };

@@ -12,6 +12,11 @@ $assert = static function (bool $condition, string $message): void {
 };
 
 try {
+    $pdo->exec('CREATE TEMPORARY TABLE log_general (
+        id INT AUTO_INCREMENT PRIMARY KEY, id_usuario INT,
+        modulo VARCHAR(100), accion VARCHAR(512), CHECK (id_usuario <> 101)
+    ) ENGINE=InnoDB');
+    $pdo->exec('CREATE TEMPORARY TABLE bancos (id INT AUTO_INCREMENT PRIMARY KEY, nombre_corto VARCHAR(60)) ENGINE=InnoDB');
     $pdo->exec('CREATE TEMPORARY TABLE usuarios (
         id INT NOT NULL AUTO_INCREMENT PRIMARY KEY,
         nombre VARCHAR(100) NULL
@@ -79,6 +84,25 @@ try {
     }
     $name = $pdo->query("SELECT nombre FROM usuarios WHERE id = {$userId}")->fetchColumn();
     $assert($name === 'Usuario actualizado', 'Un error de empresas debe revertir también la edición del usuario.');
+    $bankCatalog = ['table' => 'bancos', 'label' => 'Bancos', 'fields' => [
+        'nombre_corto' => ['type' => 'text', 'label' => 'Banco', 'required' => true],
+    ]];
+    $bankId = $repository->save($bankCatalog, ['nombre_corto' => 'Banco de prueba'], null, 99);
+    $repository->save($bankCatalog, ['nombre_corto' => 'Banco actualizado'], $bankId, 100);
+    $repository->save($bankCatalog, ['nombre_corto' => 'Banco actualizado'], $bankId, 100);
+    try {
+        $repository->delete($bankCatalog, $bankId, 101);
+        throw new RuntimeException('Una baja sin auditoría no debe confirmarse.');
+    } catch (PDOException) {
+        $assert($repository->find($bankCatalog, $bankId) !== null, 'El fallo del log revierte la baja del banco.');
+    }
+    $repository->delete($bankCatalog, $bankId, 100);
+    $entries = $pdo->query('SELECT id_usuario, modulo, accion FROM log_general ORDER BY id')->fetchAll();
+    $assert(array_column($entries, 'id_usuario') === [99, 100, 100, 99, 100, 100]
+        && array_column(array_slice($entries, 3), 'modulo') === array_fill(0, 3, 'Catálogos / Bancos')
+        && array_column(array_slice($entries, 3), 'accion') === [
+            "Creó el registro #{$bankId}.", "Modificó el registro #{$bankId}.", "Eliminó el registro #{$bankId}.",
+        ], 'El log registra altas, cambios de permisos y de catálogo, y bajas efectivas con su operador.');
 
     $view = file_get_contents(dirname(__DIR__) . '/index.php');
     $script = file_get_contents(dirname(__DIR__) . '/assets/user-editor.js');
@@ -88,6 +112,7 @@ try {
     $assert(is_string($script) && str_contains($script, "[data-user-tab]")
         && str_contains($script, "[data-user-company-search]"), 'La interfaz debe controlar pestañas y búsqueda de empresas.');
 } finally {
+    $pdo->exec('DROP TEMPORARY TABLE IF EXISTS log_general, bancos');
     $pdo->exec('DROP TEMPORARY TABLE IF EXISTS cliente_empresa');
     $pdo->exec('DROP TEMPORARY TABLE IF EXISTS empresas');
     $pdo->exec('DROP TEMPORARY TABLE IF EXISTS usuarios');

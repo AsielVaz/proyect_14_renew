@@ -440,6 +440,8 @@ final class MovementRepository
                 'previousComplementId' => $payment['id_factura_res'] ?? null,
                 'marker' => 2,
             ]);
+            GeneralLog::record($this->pdo, $operatorId, 'Movimientos asignados',
+                'Marcó el movimiento #' . $paymentId . ' como que no requiere documento.');
 
             return ['paymentId' => $paymentId];
         });

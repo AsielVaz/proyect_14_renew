@@ -840,9 +840,13 @@ $pdo->exec("INSERT INTO facturas (id, razon, nombre, id_clave_corta, fecha, tota
     (90001,23,101,'1','2026-05-01',1234.50,1),(90002,23,101,'1','2026-05-02',1233.50,1),
     (90003,23,101,'1','2026-05-03',1235.50,1),(90004,23,101,'1','2026-05-04',1235.51,1),
     (90005,23,102,'2','2026-05-05',1234.51,1)");
-$pdo->exec("INSERT INTO pagos (id, nombre, empresa, fecha_banco, monto) VALUES
-    (90001,'101','23','2026-05-01',1233.50),(90002,'101','23','2026-05-02',1235.50),
-    (90003,'101','23','2026-05-03',1233.49),(90004,'102','23','2026-05-04',1234.50)");
+$pdo->exec("INSERT INTO pagos (id, nombre, empresa, fecha_banco, monto, status, banco, tipo_movimiento) VALUES
+    (90001,'101','23','2026-05-01',1234.45,'asignado','BBVA','Deposito'),
+    (90002,'101','23','2026-05-02',1234.55,'asignado','BBVA','Deposito'),
+    (90003,'101','23','2026-05-03',1234.44,'asignado','BBVA','Deposito'),
+    (90004,'102','23','2026-05-04',1234.50,'asignado','BBVA','Deposito'),
+    (90005,'101','23','2026-05-05',1234.50,'asignado','BBVA','Deposito'),
+    (90006,'101','23','2026-05-06',1234.56,'asignado','BBVA','Deposito')");
 $invoiceMatches = $run('buscar_facturas', ['monto'=>1234.50, 'limite'=>2], $client);
 $check($ids($invoiceMatches) === [90001,90003] && $invoiceMatches['hay_mas']
     && $ids($run('buscar_facturas', ['monto'=>1234.50, 'limite'=>2, 'pagina'=>2], $client)) === [90002],
@@ -855,13 +859,21 @@ $amountAsk = static function (string $question) use ($chat, $conversation): stri
 };
 $invoiceAnswer = $amountAsk('Busca una factura por $1,234.50');
 $paymentAnswer = $amountAsk('Busca un movimiento con importe de 1234.50');
+$assignedPaymentAnswer = $amountAsk('Busca un movimiento asignado por $1,234.50');
+$assignedMatches = $run('consultar_pagos', ['vista'=>'asignados', 'monto'=>1234.50], $client);
+$check($ids($assignedMatches) === [90005,90002,90001]
+    && array_column($assignedMatches['filas'], 'coincidencia_monto_exacta') === [true,false,false],
+    'La búsqueda de asignados prioriza el monto exacto e incluye ambos límites de cinco centavos.');
 $check(str_contains($invoiceAnswer, 'Coincidencia exacta · Factura #90001')
     && str_contains($invoiceAnswer, 'Quizá te refieres a esta factura · Factura #90003')
     && !str_contains($invoiceAnswer, '#90005'), 'El chat separa facturas exactas y sugeridas, incluso con separador de miles.');
-$check(str_contains($paymentAnswer, 'Quizá te refieres a este movimiento · Movimiento contable #90001')
-    && str_contains($paymentAnswer, 'Quizá te refieres a este movimiento · Movimiento contable #90002')
-    && !str_contains($paymentAnswer, '#90003') && !str_contains($paymentAnswer, '#90004'),
-    'El chat sugiere movimientos en ambos límites y excluye el centavo adicional y la otra cartera.');
+foreach ([$paymentAnswer, $assignedPaymentAnswer] as $answer) {
+    $check(str_contains($answer, 'Coincidencia exacta · Movimiento contable #90005')
+        && str_contains($answer, 'Quizá te refieres a este movimiento · Movimiento contable #90001')
+        && str_contains($answer, 'Quizá te refieres a este movimiento · Movimiento contable #90002')
+        && !str_contains($answer, '#90003') && !str_contains($answer, '#90004') && !str_contains($answer, '#90006'),
+        'El chat sugiere movimientos en ambos límites y excluye el centavo adicional y la otra cartera.');
+}
 
 echo "chat_details: permisos, búsquedas por monto, cruces fiscales y bancarios, totales y descargas verificados\n";
 
