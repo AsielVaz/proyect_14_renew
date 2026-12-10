@@ -191,6 +191,13 @@ final class ChatCollection
 
         $article = '(?:la |el |las |los |un |una )?';
         $show = '(?:(?:cual es|cual fue|cuales son|dime|dame|muestra|muestrame|busca|consulta|ver) )?';
+        $amount = '-?(?:\d{1,3}(?:,\d{3})+|\d{1,12})(?:\.\d{1,2})?';
+        if (preg_match("~^(?:(?:busca(?:r|me)?|encuentra|muestra(?:me)?|consulta(?:r)?|dame|hay) )?{$article}"
+            . "(facturas?|movimientos?|pagos?) (?:por |de |con )?(?:(?:monto|importe)(?: de| por)?[ :]+)?"
+            . "\\$? *({$amount})(?: *(?:pesos|mxn))?$~", $text, $match)) {
+            $tool = str_starts_with($match[1], 'factura') ? 'buscar_facturas' : 'consultar_pagos';
+            return self::make($tool, ['monto' => (float) str_replace(',', '', $match[2])] + $period + $company, 'lista');
+        }
         $list = '(?:lista|listame|listar|enumera|enumerame|enumerar|muestra|muestrame|dame|consulta|ver)';
         foreach (self::RESOURCES as $tool => [$noun]) {
             if (preg_match("~^{$show}{$article}(?:(?:ultim[oa]|primer[oa]) {$noun}|{$noun} mas (?:reciente|antigu[oa]))$~", $text)) {
@@ -684,6 +691,20 @@ final class ChatCollection
 
         if (in_array($request['modo'], ['estado_stp', 'resultado_stp', 'incidencia_ultima_stp'], true)) {
             return self::stpReply($result['filas'][0], $request['modo']);
+        }
+        if (isset($result['monto_buscado'])) {
+            $amount = number_format((float) $result['monto_buscado'], 2, '.', ',');
+            $suggestion = $tool === 'buscar_facturas' ? 'Quizá te refieres a esta factura' : 'Quizá te refieres a este movimiento';
+            $lines = ['Resultados para el importe ' . $amount . ' · Página ' . $result['pagina']];
+            foreach ($result['filas'] as $row) {
+                $label = $row['coincidencia_monto_exacta'] ? 'Coincidencia exacta' : $suggestion;
+                $lines[] = $label . ' · ' . self::line($single, $row);
+                $lines[] = $row['enlace'];
+            }
+            if ($result['hay_mas']) {
+                $lines[] = 'Escribe «siguiente página» para ver más.';
+            }
+            return implode("\n", $lines);
         }
 
         $page = $result['pagina'];

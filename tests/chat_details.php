@@ -836,5 +836,32 @@ try {
         'Las llamadas incompletas del proveedor se traducen en un error legible.');
 }
 
-echo "chat_details: permisos, cruces fiscales y bancarios, totales y descargas verificados\n";
+$pdo->exec("INSERT INTO facturas (id, razon, nombre, id_clave_corta, fecha, total_iva, moneda) VALUES
+    (90001,23,101,'1','2026-05-01',1234.50,1),(90002,23,101,'1','2026-05-02',1233.50,1),
+    (90003,23,101,'1','2026-05-03',1235.50,1),(90004,23,101,'1','2026-05-04',1235.51,1),
+    (90005,23,102,'2','2026-05-05',1234.51,1)");
+$pdo->exec("INSERT INTO pagos (id, nombre, empresa, fecha_banco, monto) VALUES
+    (90001,'101','23','2026-05-01',1233.50),(90002,'101','23','2026-05-02',1235.50),
+    (90003,'101','23','2026-05-03',1233.49),(90004,'102','23','2026-05-04',1234.50)");
+$invoiceMatches = $run('buscar_facturas', ['monto'=>1234.50, 'limite'=>2], $client);
+$check($ids($invoiceMatches) === [90001,90003] && $invoiceMatches['hay_mas']
+    && $ids($run('buscar_facturas', ['monto'=>1234.50, 'limite'=>2, 'pagina'=>2], $client)) === [90002],
+    'La búsqueda de facturas ordena por cercanía antes de paginar y limita los resultados a un peso y a la cartera.');
+$check($run('buscar_facturas', ['monto'=>1234.50, 'contar'=>true], $client)['totales']['registros'] === 1,
+    'El conteo por monto conserva el importe exacto.');
+$amountAsk = static function (string $question) use ($chat, $conversation): string {
+    $thread = $chat->ask(42, $conversation, bin2hex(random_bytes(16)), $question);
+    return end($thread['mensajes'])['contenido'];
+};
+$invoiceAnswer = $amountAsk('Busca una factura por $1,234.50');
+$paymentAnswer = $amountAsk('Busca un movimiento con importe de 1234.50');
+$check(str_contains($invoiceAnswer, 'Coincidencia exacta · Factura #90001')
+    && str_contains($invoiceAnswer, 'Quizá te refieres a esta factura · Factura #90003')
+    && !str_contains($invoiceAnswer, '#90005'), 'El chat separa facturas exactas y sugeridas, incluso con separador de miles.');
+$check(str_contains($paymentAnswer, 'Quizá te refieres a este movimiento · Movimiento contable #90001')
+    && str_contains($paymentAnswer, 'Quizá te refieres a este movimiento · Movimiento contable #90002')
+    && !str_contains($paymentAnswer, '#90003') && !str_contains($paymentAnswer, '#90004'),
+    'El chat sugiere movimientos en ambos límites y excluye el centavo adicional y la otra cartera.');
+
+echo "chat_details: permisos, búsquedas por monto, cruces fiscales y bancarios, totales y descargas verificados\n";
 

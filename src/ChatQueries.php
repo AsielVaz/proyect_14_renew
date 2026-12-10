@@ -61,7 +61,7 @@ final class ChatQueries
             'desde' => ['type' => 'string', 'description' => 'Fecha inicial YYYY-MM-DD inclusive'],
             'hasta' => ['type' => 'string', 'description' => 'Fecha final YYYY-MM-DD inclusive'],
         ];
-        $amount = ['monto' => ['type' => 'number', 'description' => 'Importe exacto con hasta dos decimales. Nunca se interpreta como ID']];
+        $amount = ['monto' => ['type' => 'number', 'description' => 'Importe solicitado con hasta dos decimales. Nunca se interpreta como ID']];
         $listing = [
             'limite' => ['type' => 'integer', 'description' => 'Cantidad de registros por página, entre 1 y 25. Usa 1 para el más reciente'],
             'pagina' => ['type' => 'integer', 'description' => 'Página desde 1. Omite para consultar la primera'],
@@ -516,7 +516,7 @@ final class ChatQueries
         $where .= self::condition($filters, [
             'id' => 'f.id', 'empresa_id' => 'f.razon', 'uuid' => 'UPPER(TRIM(f.uuid))', 'folio' => ["CONCAT_WS('', f.serie, f.folio)", 'CAST(f.folio AS CHAR)', "CONCAT_WS('-', f.serie, f.folio)"],
             'empresa' => 'e.razon', 'cliente' => 'c.nombre', 'fecha' => 'f.fecha', 'monto' => ['f.total_iva'],
-        ], $params);
+        ], $params, !$pending && self::looksUpAmount($filters));
         if (isset($filters['referencia_factura'])) {
             $reference = $filters['referencia_factura'];
             if (!ctype_digit($reference) || strlen($reference) > 10) {
@@ -545,6 +545,9 @@ final class ChatQueries
         $source = 'facturas f';
         if ($paginationInSource) {
             [$sort, , $size, $offset] = self::window($filters, 'f.fecha DESC, f.id DESC');
+            if (self::looksUpAmount($filters)) {
+                $sort = self::amountDistance('f.total_iva', $filters['monto'], $params) . ", {$sort}";
+            }
             $limit = $size + 1;
             // Primero limita los IDs, después consulta saldos y datos de cada factura de la página.
             $source = "(SELECT f.id {$narrow} WHERE {$where} ORDER BY {$sort} LIMIT {$limit} OFFSET {$offset}) lista
@@ -646,7 +649,7 @@ final class ChatQueries
         $where = $this->paymentScope($access, $params) . self::condition($filters, [
             'id' => 'p.id', 'empresa_id' => $company, 'empresa' => 'e.razon', 'cliente' => 'cl.nombre', 'cliente_id' => 'CAST(p.nombre AS UNSIGNED)', 'fecha' => $date, 'monto' => ['p.monto'],
             'texto' => ['p.descripcion', 'p.descripcion_detallada', 'p.detalle', 'ce.referencia'],
-        ], $params);
+        ], $params, self::looksUpAmount($filters));
         if ($walletWithdrawal && !isset($filters['cliente_id']) && isset($filters['cliente'])
             && $this->hasExactWalletName($filters['cliente'], $access)) {
             $exact = ChatAccess::bind($params, mb_strtolower($filters['cliente']));
@@ -1312,7 +1315,18 @@ final class ChatQueries
             'fecha DESC, id DESC', $params, [], $kind);
     }
 
-    public static function condition(array $filters, array $columns, array &$params): string
+    private static function looksUpAmount(array $filters): bool
+    {
+        return isset($filters['monto']) && empty($filters['contar']) && empty($filters['totalizar']) && empty($filters['creador']);
+    }
+
+    private static function amountDistance(string $column, string $amount, array &$params): string
+    {
+        $target = ChatAccess::bind($params, $amount);
+        return "ABS(ROUND({$column}, 2) - CAST({$target} AS DECIMAL(15,2)))";
+    }
+
+    public static function condition(array $filters, array $columns, array &$params, bool $nearbyAmount = false): string
     {
         $conditions = [];
         foreach ($filters as $key => $value) {
@@ -1321,7 +1335,9 @@ final class ChatQueries
                 foreach ($columns[$key] as $column) {
                     $matches[] = match ($key) {
                         'folio' => $column . ' = ' . ChatAccess::bind($params, $value),
-                        'monto' => 'ROUND(' . $column . ', 2) = CAST(' . ChatAccess::bind($params, $value) . ' AS DECIMAL(15,2))',
+                        'monto' => $nearbyAmount
+                            ? self::amountDistance($column, $value, $params) . ' <= 1.00'
+                            : 'ROUND(' . $column . ', 2) = CAST(' . ChatAccess::bind($params, $value) . ' AS DECIMAL(15,2))',
                         'texto' => self::contains($column, $value, $params),
                     };
                 }
@@ -1412,6 +1428,15 @@ final class ChatQueries
         }
 
         [$order, $page, $pageSize, $offset] = self::window($filters, $order);
+        $amountColumn = match ($kind) {
+            'factura' => 'total',
+            'movimiento' => 'monto',
+            default => null,
+        };
+        $amountLookup = $amountColumn !== null && self::looksUpAmount($filters);
+        if ($amountLookup) {
+            $order = self::amountDistance($amountColumn, $filters['monto'], $params) . ", {$order}";
+        }
         $limit = $pageSize + 1;
         $window = $paginationInSource ? '' : " LIMIT {$limit} OFFSET {$offset}";
         $rows = $this->fetch("{$sql} ORDER BY {$order}{$window}", $params);
@@ -1419,11 +1444,14 @@ final class ChatQueries
         foreach ($data as &$row) {
             $row = self::safeText($row);
             $row['enlace'] = '?chat_registro=' . $kind . '&id=' . (int) $row['id'];
+            if ($amountLookup) {
+                $row['coincidencia_monto_exacta'] = round((float) $row[$amountColumn], 2) === (float) $filters['monto'];
+            }
         }
         unset($row);
         return ['filas' => $data, 'hay_mas' => count($rows) > $pageSize, 'pagina' => $page, 'limite' => $pageSize,
             'varias_coincidencias' => count($rows) > 1 && (isset($filters['folio']) || isset($filters['uuid']) || isset($filters['monto']) || isset($filters['referencia_stp'])),
-            'periodo' => $period];
+            'periodo' => $period] + ($amountLookup ? ['monto_buscado' => $filters['monto']] : []);
     }
 }
 
