@@ -164,6 +164,51 @@ $chat = new App\ChatService($pdo, $chatRepository, $queries, static function ():
     throw new RuntimeException('La pregunta sobre la última transacción no debe depender del modelo.');
 });
 $conversation = $chatRepository->create(42, $client->signature(), bin2hex(random_bytes(16)));
+$embedOrigin = 'https://clientes.example.test';
+$embedKey = str_repeat('a', 64);
+$now = time();
+$ticket = static function (array $claims) use ($embedOrigin, $embedKey, $now): string {
+    $payload = rtrim(strtr(base64_encode(json_encode($claims + [
+        'aud' => 's14-chat-iframe', 'origin' => $embedOrigin, 'exp' => $now + 300, 'user_id' => 42, 'wallet_id' => 101,
+    ], JSON_THROW_ON_ERROR)), '+/', '-_'), '=');
+    return 'Bearer ' . $payload . '.' . hash_hmac('sha256', $payload, $embedKey);
+};
+$claims = App\ChatIframeTicket::verify($ticket([]), [$embedOrigin => $embedKey], $now);
+foreach ([$ticket(['exp' => $now]), $ticket(['exp' => $now + 601]), $ticket(['origin' => 'https://otro.example.test']),
+    $ticket(['aud' => 'otra-aplicacion']), $ticket([]) . '0', $ticket(['user_id' => '42'])] as $invalid) {
+    try {
+        App\ChatIframeTicket::verify($invalid, [$embedOrigin => $embedKey], $now);
+        throw new RuntimeException('El ticket inválido se aceptó.');
+    } catch (ChatException $error) {
+        $check($error->status === 401, 'Un ticket inválido debe devolver 401.');
+    }
+}
+$embedAccess = ChatAccess::load($pdo, $claims['user_id'], $claims['origin']);
+$otherEmbed = ChatAccess::load($pdo, 42, 'https://otro.example.test');
+$check($embedAccess->ownsWallet($claims['wallet_id']) && !$embedAccess->ownsWallet(102)
+    && $embedAccess->signature() !== $client->signature() && $embedAccess->signature() !== $otherEmbed->signature()
+    && $embedAccess->previousSignatures() === [] && !$embedAccess->allows('consultar_banco')
+    && !$embedAccess->allows('consultar_catalogos') && !$embedAccess->allows('generar_reporte'),
+    'El iframe limita módulos y separa los historiales del panel y de otros portales.');
+try {
+    ChatAccess::load($pdo, 44, $embedOrigin);
+    throw new RuntimeException('El iframe aceptó a un administrador.');
+} catch (ChatException $error) {
+    $check($error->status === 403, 'El iframe exige el rol cliente.');
+}
+$check($chatRepository->conversations(42, $embedAccess->signature(), 0)['conversaciones'] === [],
+    'El historial del panel no aparece en el iframe.');
+$embedThread = $chatRepository->create(42, $embedAccess->signature(), bin2hex(random_bytes(16)));
+$embedResponse = $chat->ask(42, $embedThread, bin2hex(random_bytes(16)), '¿Cuál es la factura más reciente?', $embedAccess);
+$check(str_contains(end($embedResponse['mensajes'])['contenido'], 'Factura #17')
+    && !isset($queries->record('movimiento', 32, $embedAccess)['secciones']['lineas_bancarias']),
+    'El iframe usa el motor y la cartera autorizada, sin revelar líneas bancarias.');
+try {
+    $queries->assertDocument('factura', 12, $embedAccess);
+    throw new RuntimeException('El iframe autorizó un documento de otra cartera.');
+} catch (ChatException $error) {
+    $check($error->status === 404, 'Los documentos de otra cartera no se pueden abrir.');
+}
 $pdo->exec("INSERT INTO pre_ejecuta_plantilla VALUES
     (62,102,'AJENA',10,'2026-05-04 10:00',NULL,'1','CONFIRMADO','Liquidado',33,NULL,NULL,NULL)");
 $update = $pdo->prepare('UPDATE pre_ejecuta_plantilla SET estado = ?, causa_devolucion = ?, status_pre = ? WHERE id = 61');

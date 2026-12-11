@@ -27,6 +27,14 @@ final class Reports
                     'monto' => ['label' => 'Monto', 'format' => 'money'], 'empresa' => 'Empresa',
                 ],
             ],
+            'log-general' => [
+                'label' => 'Log General',
+                'description' => 'Cambios registrados en el sistema y el usuario que realizó cada acción.',
+                'columns' => [
+                    'fecha' => ['label' => 'Fecha y hora', 'format' => 'datetime'],
+                    'usuario' => 'Usuario', 'modulo' => 'Módulo', 'accion' => 'Acción',
+                ],
+            ],
             'disparador' => [
                 'label' => 'Ejecuciones del disparador',
                 'description' => 'Movimientos automáticos entre bancas.',

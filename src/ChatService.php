@@ -19,14 +19,14 @@ final class ChatService
         private readonly Closure $complete,
     ) {}
 
-    public function ask(int $user, int $id, string $request, string $text): array
+    public function ask(int $user, int $id, string $request, string $text, ?ChatAccess $initialAccess = null): array
     {
         $text = trim(self::redact($text));
         if ($text === '' || mb_strlen($text) > 2000 || !preg_match('/^[a-f0-9]{32}$/D', $request)) {
             throw new ChatException('Escribe una pregunta de hasta 2,000 caracteres.');
         }
-        return $this->repository->withUserLock($user, function () use ($user, $id, $request, $text): array {
-            $access = ChatAccess::load($this->pdo, $user);
+        return $this->repository->withUserLock($user, function () use ($user, $id, $request, $text, $initialAccess): array {
+            $access = $initialAccess === null ? ChatAccess::load($this->pdo, $user) : $this->freshAccess($initialAccess);
             $scope = $access->signature();
             $previousScopes = $access->previousSignatures();
             $conversation = $this->repository->conversation($id, $user, $scope, $previousScopes);
@@ -101,9 +101,9 @@ final class ChatService
             } else {
                 $history = $this->repository->history($id, 0, 12);
                 $messages = $this->modelMessages($history, $context['referencia'] ?? []);
-                $answer = $this->answer($messages, $context, $access, $user, $messageId);
+                $answer = $this->answer($messages, $context, $access, $messageId);
             }
-            $this->freshAccess($user, $access);
+            $this->freshAccess($access);
             $this->repository->finishTurn($id, $answer, $context);
             return $this->repository->thread($id, $user, $scope, 0, $previousScopes);
         });
@@ -179,7 +179,7 @@ TEXT;
         return $messages;
     }
 
-    private function answer(array $messages, array &$context, ChatAccess $access, int $user, int $messageId): string
+    private function answer(array $messages, array &$context, ChatAccess $access, int $messageId): string
     {
         $deadline = microtime(true) + 48;
         $allowed = ChatQueries::tools($access);
@@ -214,7 +214,7 @@ TEXT;
                 if (!is_string($call['id'] ?? null) || !is_string($call['function']['name'] ?? null)) {
                     throw new ChatException('DeepSeek devolvió una consulta incompleta. Puedes reintentar.', 502);
                 }
-                $current = $this->freshAccess($user, $access);
+                $current = $this->freshAccess($access);
                 $result = $remaining-- > 0
                     ? $this->execute($call['function'], $current, $context, $messageId)
                     : ['error' => 'Se alcanzó el límite de consultas de este turno.'];
@@ -317,9 +317,9 @@ TEXT;
         return $result;
     }
 
-    private function freshAccess(int $user, ChatAccess $previous): ChatAccess
+    private function freshAccess(ChatAccess $previous): ChatAccess
     {
-        $current = ChatAccess::load($this->pdo, $user);
+        $current = $previous->reload($this->pdo);
         if ($previous->signature() !== $current->signature()) {
             throw new ChatException('Tus permisos cambiaron. Inicia una conversación nueva.', 403);
         }

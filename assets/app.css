@@ -2038,6 +2038,57 @@ tbody tr:hover {
     white-space: normal;
 }
 
+.general-log-table {
+    table-layout: fixed;
+    white-space: normal;
+}
+
+.general-log-table th,
+.general-log-table td {
+    overflow-wrap: anywhere;
+}
+
+.general-log-table th:last-child {
+    width: 40%;
+}
+
+@media (max-width: 600px) {
+    .general-log-table thead {
+        position: absolute;
+        clip-path: inset(50%);
+    }
+
+    .general-log-table,
+    .general-log-table tbody,
+    .general-log-table tr {
+        display: block;
+    }
+
+    .general-log-table tr {
+        padding: 12px 16px;
+        border-bottom: 1px solid var(--color-border);
+    }
+
+    .general-log-table td {
+        display: block;
+        max-width: none;
+        padding: 4px 0;
+        border: 0;
+    }
+
+    .general-log-table td[data-label] {
+        display: grid;
+        grid-template-columns: 7em minmax(0, 1fr);
+        gap: 8px;
+    }
+
+    .general-log-table td[data-label]::before {
+        content: attr(data-label);
+        color: var(--color-muted);
+        font-weight: 600;
+    }
+}
+
 .report-table .row-warning {
     background: var(--color-warning-bg);
     color: var(--color-warning);

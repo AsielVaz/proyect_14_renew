@@ -23,17 +23,7 @@ function handle_chat_endpoint(string $route): never
             throw new ChatException('Tu usuario no tiene acceso al asistente.', 403);
         }
         $user = current_operator_id();
-        $method = $_SERVER['REQUEST_METHOD'] ?? '';
-        $expectedMethod = match ($route) {
-            'list', 'thread' => 'GET',
-            'new', 'send', 'close', 'review' => 'POST',
-            default => throw new ChatException('Operación de chat no disponible.', 404),
-        };
-        if ($method !== $expectedMethod) {
-            header('Allow: ' . $expectedMethod);
-            throw new ChatException('Método no permitido.', 405);
-        }
-        if ($method === 'POST') {
+        if (chat_require_method($route) === 'POST') {
             try {
                 verify_csrf();
             } catch (RuntimeException $error) {
@@ -44,10 +34,38 @@ function handle_chat_endpoint(string $route): never
 
         $pdo = db();
         $access = ChatAccess::load($pdo, $user);
-        $scope = $access->signature();
-        $previousScopes = $access->previousSignatures();
-        $repository = new ChatRepository($pdo);
-        $data = match ($route) {
+        echo ChatRepository::json(['ok' => true] + chat_action($pdo, $route, $user, $access));
+    } catch (ChatException $error) {
+        http_response_code($error->status);
+        echo ChatRepository::json(['ok' => false, 'mensaje' => $error->getMessage()]);
+    } catch (Throwable $error) {
+        error_log('Chat API ' . $error::class . ': ' . $error->getCode());
+        http_response_code(500);
+        echo ChatRepository::json(['ok' => false, 'mensaje' => 'No fue posible acceder al chat. Intenta de nuevo.']);
+    }
+    exit;
+}
+
+function chat_require_method(string $route): string
+{
+    $method = match ($route) {
+        'list', 'thread', 'record', 'document' => 'GET',
+        'new', 'send', 'close', 'review' => 'POST',
+        default => throw new ChatException('Operación de chat no disponible.', 404),
+    };
+    if (($_SERVER['REQUEST_METHOD'] ?? '') !== $method) {
+        header('Allow: ' . $method);
+        throw new ChatException('Método no permitido.', 405);
+    }
+    return $method;
+}
+
+function chat_action(PDO $pdo, string $route, int $user, ChatAccess $access): array
+{
+    $scope = $access->signature();
+    $previousScopes = $access->previousSignatures();
+    $repository = new ChatRepository($pdo);
+    return match ($route) {
             'list' => $repository->conversations($user, $scope, chat_number($_GET['offset'] ?? 0, 0), $previousScopes) + [
                 'reportes' => $access->allows('generar_reporte'),
             ],
@@ -68,18 +86,9 @@ function handle_chat_endpoint(string $route): never
             'send' => (new ChatService($pdo, $repository, new ChatQueries($pdo), (new DeepSeekChatClient())->complete(...)))
                 ->ask($user, chat_number($_POST['id'] ?? null),
                     chat_request_id($_POST['solicitud'] ?? null),
-                    is_string($_POST['mensaje'] ?? null) ? $_POST['mensaje'] : ''),
-        };
-        echo ChatRepository::json(['ok' => true] + $data);
-    } catch (ChatException $error) {
-        http_response_code($error->status);
-        echo ChatRepository::json(['ok' => false, 'mensaje' => $error->getMessage()]);
-    } catch (Throwable $error) {
-        error_log('Chat API ' . $error::class . ': ' . $error->getCode());
-        http_response_code(500);
-        echo ChatRepository::json(['ok' => false, 'mensaje' => 'No fue posible acceder al chat. Intenta de nuevo.']);
-    }
-    exit;
+                    is_string($_POST['mensaje'] ?? null) ? $_POST['mensaje'] : '', $access),
+            default => throw new ChatException('Operación de chat no disponible.', 404),
+    };
 }
 
 function chat_number(mixed $value, int $minimum = 1): int

@@ -1,5 +1,9 @@
 <dialog class="s14-chat" id="s14-chat" aria-labelledby="s14-chat-title" data-chat
-    data-csrf="<?= e(csrf_token()) ?>">
+    <?php if (!empty($chatEmbedOrigins)): ?>
+        open data-chat-embed="<?= e(json_encode($chatEmbedOrigins, JSON_THROW_ON_ERROR)) ?>"
+    <?php else: ?>
+        data-csrf="<?= e(csrf_token()) ?>"
+    <?php endif; ?>>
     <header class="s14-chat-header">
         <div class="s14-chat-brand">
             <span class="s14-chat-robot" aria-hidden="true">
@@ -10,7 +14,7 @@
                 <p data-chat-scope>Facturas y movimientos · Solo lectura</p>
             </div>
         </div>
-        <button type="button" class="button s14-chat-dismiss" data-chat-dismiss aria-label="Cerrar asistente">×</button>
+        <button type="button" class="button s14-chat-dismiss" data-chat-dismiss aria-label="Cerrar asistente"<?= !empty($chatEmbedOrigins) ? ' hidden' : '' ?>>×</button>
     </header>
     <div class="s14-chat-layout">
         <details class="s14-chat-history" open data-chat-history>

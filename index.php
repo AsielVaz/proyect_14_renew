@@ -2,6 +2,13 @@
 
 declare(strict_types=1);
 
+if (array_key_exists('chat_iframe', $_GET)) {
+    define('S14_STATELESS_CHAT', true);
+    require __DIR__ . '/src/bootstrap.php';
+    require __DIR__ . '/src/chat-iframe.php';
+    handle_chat_iframe();
+}
+
 require __DIR__ . '/src/bootstrap.php';
 require __DIR__ . '/src/auth.php';
 require __DIR__ . '/src/webauthn.php';
@@ -255,6 +262,7 @@ $movements = $clientPortal === null
     ? Movements::allowedFor((string) (current_user()['type'] ?? ''))
     : App\ClientPortalAccess::movementModules();
 $reports = Reports::all();
+$devReportKeys = ['log-general', 'correos-factura', 'correos-contexto'];
 $statistics = Statistics::all();
 $key = (string) ($_GET['catalog'] ?? '');
 if ($key !== '' && !$canAccessCatalogs) {
@@ -1426,7 +1434,7 @@ $passkeys = $securityModule ? passkey_repository()->publicCredentialsForUser(cur
             </div>
         </details>
         <?php if ($clientPortal === null): ?>
-        <details class="catalog-menu report-menu" <?= ($report && !in_array($reportKey, ['correos-factura', 'correos-contexto'], true)) || in_array($movementKey, ['totales', 'stp'], true) || $bankingModule ? 'open' : '' ?>>
+        <details class="catalog-menu report-menu" <?= ($report && !in_array($reportKey, $devReportKeys, true)) || in_array($movementKey, ['totales', 'stp'], true) || $bankingModule ? 'open' : '' ?>>
             <summary>
                 <span><span class="nav-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3h12v18H6V3Zm3 5h6m-6 4h6m-6 4h4"/></svg></span> Reportes</span>
                 <span class="chevron"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="m6 8 4 4 4-4"/></svg></span>
@@ -1436,20 +1444,20 @@ $passkeys = $securityModule ? passkey_repository()->publicCredentialsForUser(cur
                 <a class="<?= $movementKey === 'stp' ? 'active' : '' ?>" href="?movement=stp"><span></span>Movimientos STP</a>
                 <?php if (BankingEditorService::isAllowed((string) (current_user()['type'] ?? ''))): ?><a class="<?= $bankingModule ? 'active' : '' ?>" href="?banking=editor"><span></span>Editor del banking</a><?php endif; ?>
                 <?php foreach ($reports as $navKey => $item): ?>
-                    <?php if (in_array($navKey, ['disparador', 'facturas-canceladas', 'correos-factura', 'correos-contexto'], true)) continue; ?>
+                    <?php if (in_array($navKey, ['disparador', 'facturas-canceladas'], true) || in_array($navKey, $devReportKeys, true)) continue; ?>
                     <a class="<?= $reportKey === $navKey ? 'active' : '' ?>" href="?report=<?= e($navKey) ?>">
                         <span></span><?= e($item['label']) ?>
                     </a>
                 <?php endforeach; ?>
             </div>
         </details>
-        <details class="catalog-menu dev-menu" <?= $devModule || in_array($reportKey, ['correos-factura', 'correos-contexto'], true) ? 'open' : '' ?>>
+        <details class="catalog-menu dev-menu" <?= $devModule || in_array($reportKey, $devReportKeys, true) ? 'open' : '' ?>>
             <summary>
                 <span><span class="nav-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m8 9-4 3 4 3m8-6 4 3-4 3m-2-9-4 12"/></svg></span> Dev</span>
                 <span class="chevron"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="m6 8 4 4 4-4"/></svg></span>
             </summary>
             <div class="catalog-links">
-                <?php foreach (['correos-factura', 'correos-contexto'] as $navKey): ?>
+                <?php foreach ($devReportKeys as $navKey): ?>
                     <a class="<?= $reportKey === $navKey ? 'active' : '' ?>" href="?report=<?= e($navKey) ?>">
                         <span></span><?= e($reports[$navKey]['label']) ?>
                     </a>
@@ -2982,14 +2990,14 @@ $passkeys = $securityModule ? passkey_repository()->publicCredentialsForUser(cur
                 </form>
             </div>
             <div class="table-wrap">
-                <table class="report-table">
+                <table class="report-table<?= $reportKey === 'log-general' ? ' general-log-table' : '' ?>">
                     <thead><tr><?php foreach ($report['columns'] as $column): ?><th><?= e(is_array($column) ? $column['label'] : $column) ?></th><?php endforeach; ?></tr></thead>
                     <tbody>
                     <?php foreach ($reportResult['rows'] as $row): ?>
                         <tr class="<?= ($row['estado'] ?? '') === 'Fuera de rango' ? 'row-warning' : '' ?>">
                             <?php foreach ($report['columns'] as $columnKey => $column): ?>
                                 <?php $format = is_array($column) ? ($column['format'] ?? 'text') : 'text'; ?>
-                                <td><?= e(display_field_value((string) $columnKey, $row[$columnKey] ?? null, $format)) ?></td>
+                                <td<?= $reportKey === 'log-general' ? ' data-label="' . e(is_array($column) ? $column['label'] : $column) . '"' : '' ?>><?= e(display_field_value((string) $columnKey, $row[$columnKey] ?? null, $format)) ?></td>
                             <?php endforeach; ?>
                         </tr>
                     <?php endforeach; ?>

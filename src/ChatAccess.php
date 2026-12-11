@@ -18,15 +18,27 @@ final class ChatAccess
         private readonly ?int $client,
         private readonly array $previousCompanies,
         private readonly bool $previousRestrictedCompanyAllowed,
+        private readonly ?string $embedOrigin,
     ) {}
 
-    public static function load(PDO $pdo, int $operator): self
+    public static function load(PDO $pdo, int $operator, ?string $embedOrigin = null): self
     {
         $query = $pdo->prepare('SELECT tipo, cliente, empresa_asignada FROM usuarios WHERE id = ?');
         $query->execute([$operator]);
         $user = $query->fetch();
         $role = mb_strtolower(trim((string) ($user['tipo'] ?? '')));
         $client = in_array($role, self::STAFF, true) ? null : (int) ($user['cliente'] ?? 0);
+        if ($embedOrigin !== null) {
+            if ($role !== 'cliente' || $client <= 0) {
+                throw new ChatException('Tu cuenta no tiene acceso al chat de consultas.', 403);
+            }
+            $wallet = $pdo->prepare('SELECT id FROM clientes WHERE id = ?');
+            $wallet->execute([$client]);
+            if (!$wallet->fetchColumn()) {
+                throw new ChatException('Tu cuenta no tiene acceso al chat de consultas.', 403);
+            }
+            return new self($role, $operator, $client, [], false, $embedOrigin);
+        }
         if ($client !== null && ($client <= 0 || !in_array($role, ['cliente', 'esclavo'], true))) {
             throw new ChatException('Tu cuenta no tiene acceso al chat de consultas.', 403);
         }
@@ -43,17 +55,34 @@ final class ChatAccess
         $isAdministrator = $role === 'administrador';
         return new self(
             $role, $operator, $client, $companies,
-            $isAdministrator && CompanyPanelRepository::canAccessCompany(CompanyPanelRepository::RESTRICTED_COMPANY, $operator)
+            $isAdministrator && CompanyPanelRepository::canAccessCompany(CompanyPanelRepository::RESTRICTED_COMPANY, $operator),
+            null
         );
+    }
+
+    public function reload(PDO $pdo): self
+    {
+        return self::load($pdo, $this->operator, $this->embedOrigin);
+    }
+
+    public function ownsWallet(int $wallet): bool
+    {
+        return $this->client === $wallet;
     }
 
     public function signature(): string
     {
+        if ($this->embedOrigin !== null) {
+            return hash('sha256', json_encode(['chat_iframe_v1', $this->embedOrigin, $this->operator, $this->client], JSON_THROW_ON_ERROR));
+        }
         return $this->signatureForScope([], true);
     }
 
     public function previousSignatures(): array
     {
+        if ($this->embedOrigin !== null) {
+            return [];
+        }
         if ($this->role !== 'administrador') {
             // Solo se retoma el alcance anterior que tenía los mismos permisos de módulos.
             return [$this->signatureForScope($this->previousCompanies, false)];
@@ -84,7 +113,8 @@ final class ChatAccess
         $movements = Movements::allowedFor($this->role);
         return match ($tool) {
             'buscar_facturas', 'facturacion_mensual', 'detalle_factura', 'consultar_estatus_sat', 'buscar_complementos', 'detalle_complemento', 'pendientes_ppd' => true,
-            'consultar_pagos', 'detalle_movimiento', 'consultar_banco' => isset($movements['totales']),
+            'consultar_pagos', 'detalle_movimiento' => isset($movements['totales']),
+            'consultar_banco' => $this->embedOrigin === null && isset($movements['totales']),
             'consultar_stp' => isset($movements['stp']),
             'consultar_saldos_carteras' => !in_array($this->role, self::CAPTURE_ROLES, true),
             'consultar_catalogos' => Catalogs::isAllowed($this->role),

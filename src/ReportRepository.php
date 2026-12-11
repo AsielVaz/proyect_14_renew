@@ -220,6 +220,8 @@ final class ReportRepository
     {
         $from = $this->validDate((string) ($filters['from'] ?? '')) ?: date('Y-m-01');
         $to = $this->validDate((string) ($filters['to'] ?? '')) ?: date('Y-m-d');
+        $logDate = $key === 'log-general' && $this->pdo->query("SHOW COLUMNS FROM log_general LIKE 'fecha'")->fetch()
+            ? 'l.fecha' : 'NULL';
 
         $chatCurrency = $chatFilter === '' ? '' : ", NULLIF(b.moneda, '') AS moneda";
         $chatGroupedCurrency = $chatFilter === '' ? '' : ", MAX(NULLIF(b.moneda, '')) AS moneda";
@@ -241,6 +243,15 @@ final class ReportRepository
                  FROM bitacora b
                  INNER JOIN usuarios u ON u.id = b.usuario_registra
                  INNER JOIN empresas e ON e.id = b.empresa',
+                [], '`id` DESC',
+            ],
+            'log-general' => [
+                "SELECT l.id, {$logDate} AS fecha, l.modulo, l.accion,
+                        CASE WHEN l.id_usuario IS NULL THEN 'Sin usuario registrado'
+                            ELSE CONCAT_WS(' · ', NULLIF(TRIM(u.nombre), ''), CONCAT('#', l.id_usuario))
+                        END AS usuario
+                 FROM log_general l
+                 LEFT JOIN usuarios u ON u.id = l.id_usuario",
                 [], '`id` DESC',
             ],
             'disparador' => [

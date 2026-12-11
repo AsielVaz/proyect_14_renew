@@ -107,7 +107,7 @@ spl_autoload_register(static function (string $class): void {
     }
 });
 
-if (session_status() !== PHP_SESSION_ACTIVE) {
+if (!defined('S14_STATELESS_CHAT') && session_status() !== PHP_SESSION_ACTIVE) {
     ini_set('session.use_strict_mode', '1');
     ini_set('session.use_only_cookies', '1');
     $configuredPath = env_value('SESSION_COOKIE_PATH', '');

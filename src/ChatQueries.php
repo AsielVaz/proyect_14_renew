@@ -1271,9 +1271,11 @@ final class ChatQueries
         $result['secciones'] = [
             'facturas' => $this->paymentDocuments($id, true, $access),
             'complementos' => $this->paymentDocuments($id, false, $access),
-            'lineas_bancarias' => $this->bank(['pago_id' => $id], $access),
             'ordenes_stp' => $this->stp(['pago_id' => $id], $access),
         ];
+        if ($access->allows('consultar_banco')) {
+            $result['secciones']['lineas_bancarias'] = $this->bank(['pago_id' => $id], $access);
+        }
         return $result;
     }
 

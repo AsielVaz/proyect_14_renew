@@ -1,0 +1,99 @@
+<?php
+
+declare(strict_types=1);
+
+use App\ChatAccess;
+use App\ChatException;
+use App\ChatIframeTicket;
+use App\ChatQueries;
+use App\ChatRepository;
+
+require_once __DIR__ . '/chat.php';
+
+function handle_chat_iframe(): never
+{
+    send_security_headers();
+    $keys = ChatIframeTicket::configuredKeys();
+    $chatEmbedOrigins = array_keys($keys);
+    $route = $_GET['chat_api'] ?? null;
+    if ($route === null) {
+        if (($_SERVER['REQUEST_METHOD'] ?? '') !== 'GET') {
+            header('Allow: GET');
+            http_response_code(405);
+            exit;
+        }
+        if ($chatEmbedOrigins === []) {
+            http_response_code(503);
+            exit('Chat integrado sin configurar.');
+        }
+        header_remove('X-Frame-Options');
+        header("Content-Security-Policy: default-src 'self'; base-uri 'none'; form-action 'none'; object-src 'none'; "
+            . "frame-ancestors " . implode(' ', $chatEmbedOrigins));
+        require dirname(__DIR__) . '/views/chat-iframe.php';
+        exit;
+    }
+
+    header('Content-Type: application/json; charset=UTF-8');
+    try {
+        $route = is_string($route) ? $route : '';
+        chat_require_method($route);
+        $headers = function_exists('getallheaders') ? array_change_key_case(getallheaders()) : [];
+        $authorization = (string) ($_SERVER['HTTP_AUTHORIZATION'] ?? $headers['authorization'] ?? '');
+        $claims = ChatIframeTicket::verify($authorization, $keys, time());
+        $pdo = db();
+        $access = ChatAccess::load($pdo, $claims['user_id'], $claims['origin']);
+        if (!$access->ownsWallet($claims['wallet_id'])) {
+            throw new ChatException('Tu cartera asignada cambió. Vuelve a abrir el asistente.', 403);
+        }
+        if ($route === 'record' || $route === 'document') {
+            $id = chat_number($_GET['id'] ?? null);
+            $kind = is_string($_GET['kind'] ?? null) ? $_GET['kind'] : '';
+            $queries = new ChatQueries($pdo);
+            if ($route === 'document') {
+                chat_iframe_document($queries, $access, $kind, $id);
+            }
+            try {
+                $data = $queries->record($kind, $id, $access);
+            } catch (ChatException) {
+                throw new ChatException(ChatQueries::NOT_FOUND, 404);
+            }
+        } else {
+            $data = chat_action($pdo, $route, $claims['user_id'], $access);
+        }
+        echo ChatRepository::json(['ok' => true] + $data);
+    } catch (ChatException $error) {
+        http_response_code($error->status);
+        echo ChatRepository::json(['ok' => false, 'mensaje' => $error->getMessage()]);
+    } catch (Throwable $error) {
+        error_log('Chat iframe ' . $error::class . ': ' . $error->getCode());
+        http_response_code(500);
+        echo ChatRepository::json(['ok' => false, 'mensaje' => 'No fue posible acceder al asistente.']);
+    }
+    exit;
+}
+
+function chat_iframe_document(ChatQueries $queries, ChatAccess $access, string $kind, int $id): never
+{
+    $recordKind = match ($kind) {
+        'invoice_pdf', 'invoice_xml' => 'factura',
+        'complement_pdf', 'complement_xml' => 'complemento',
+        default => throw new ChatException(ChatQueries::NOT_FOUND, 404),
+    };
+    $queries->assertDocument($recordKind, $id, $access);
+    try {
+        $document = match ($kind) {
+            'invoice_pdf' => pdf_document_service()->invoice($id),
+            'invoice_xml' => $queries->invoiceXml($id, $access),
+            'complement_pdf' => pdf_document_service()->complement($id),
+            'complement_xml' => local_complement_stamp_service()->xmlDocument($id),
+        };
+    } catch (RuntimeException) {
+        throw new ChatException(ChatQueries::NOT_FOUND, 404);
+    }
+    $xml = str_ends_with($kind, '_xml');
+    header('Content-Type: ' . ($xml ? 'application/xml; charset=UTF-8' : 'application/pdf'));
+    header('Content-Disposition: attachment; filename="Sistema14-' . $id . ($xml ? '.xml' : '.pdf') . '"');
+    header('Content-Length: ' . strlen($document['bytes']));
+    echo $document['bytes'];
+    exit;
+}

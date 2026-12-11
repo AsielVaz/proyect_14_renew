@@ -20,6 +20,12 @@
     const send = find('send');
     const status = find('status');
     const mobile = window.matchMedia('(max-width: 650px)');
+    const embedOrigins = JSON.parse(dialog.dataset.chatEmbed || '[]');
+    const embedded = embedOrigins.length > 0;
+    const recordDialog = document.querySelector('[data-chat-embed-detail]');
+    const recordBody = recordDialog?.querySelector('[data-chat-embed-body]');
+    const recordStatus = recordDialog?.querySelector('[data-chat-embed-status]');
+    const recordLink = /\?(?:chat_registro=(?:factura|complemento|movimiento|banco|stp|traspaso)|document=(?:invoice|complement)_(?:pdf|xml))&id=[1-9][0-9]{0,9}/;
 
     let active = null;
     let closed = false;
@@ -29,25 +35,36 @@
     let retry = null;
     let hydrated = false;
     let freshViewPending = false;
+    let authorization = '';
+    let parentOrigin = '';
 
     function notice(text = '', error = false, loading = false) {
         if (freshViewPending) return;
         status.textContent = text;
         status.dataset.error = String(error);
         status.dataset.loading = String(loading);
+        if (recordStatus) {
+            recordStatus.textContent = recordDialog.open ? text : '';
+            recordStatus.dataset.error = String(error);
+        }
     }
 
-    async function api(action, fields = {}, post = false) {
+    async function api(action, fields = {}, post = false, credential = authorization) {
         const url = new URL(window.location.pathname, window.location.origin);
         url.searchParams.set('chat_api', action);
-        const options = { credentials: 'same-origin', headers: { Accept: 'application/json' } };
+        const options = { credentials: embedded ? 'omit' : 'same-origin', headers: { Accept: 'application/json' } };
+        if (embedded) {
+            url.searchParams.set('chat_iframe', '1');
+            options.headers.Authorization = 'Bearer ' + credential;
+        }
         if (post) {
             options.method = 'POST';
-            options.body = new URLSearchParams({ ...fields, csrf_token: dialog.dataset.csrf });
+            options.body = new URLSearchParams(embedded ? fields : { ...fields, csrf_token: dialog.dataset.csrf });
         } else {
             Object.entries(fields).forEach(([name, value]) => url.searchParams.set(name, value));
         }
         const response = await fetch(url, options);
+        if (action === 'document' && response.ok) return response.blob();
         const data = await response.json().catch(() => null);
         if (!response.ok || !data?.ok) {
             const error = new Error(data?.mensaje || 'No se pudo conectar con el chat. Intenta de nuevo.');
@@ -59,7 +76,7 @@
 
     function syncControls() {
         for (const control of dialog.querySelectorAll('button:not([data-chat-dismiss])')) {
-            control.disabled = busy;
+            control.disabled = busy || (embedded && !authorization);
         }
         send.disabled = busy || closed || !hydrated;
         input.readOnly = busy || closed || !hydrated;
@@ -86,6 +103,12 @@
                 find('scope').textContent = 'Facturas y movimientos · Solo lectura';
                 hydrated = false;
                 retry = null;
+                if (embedded && !freshViewPending) {
+                    authorization = '';
+                    recordDialog.close();
+                    recordBody.replaceChildren();
+                    window.parent.postMessage({ type: 's14:chat:auth-required' }, parentOrigin);
+                }
             }
             notice(error.message, true);
         } finally {
@@ -104,20 +127,83 @@
     }
 
     function renderAnswer(paragraph, content) {
-        const allowed = /\?(?:chat_registro=(?:factura|complemento|movimiento|banco|stp|traspaso)|document=(?:invoice|complement)_(?:pdf|xml))&id=[1-9][0-9]{0,9}(?![\w&])/g;
+        const allowed = new RegExp(recordLink.source + '(?![\\w&])', 'g');
         let cursor = 0;
         for (const match of content.matchAll(allowed)) {
             paragraph.append(document.createTextNode(content.slice(cursor, match.index)));
-            const link = document.createElement('a');
-            link.href = match[0];
-            link.textContent = match[0].includes('_pdf') ? 'Abrir PDF' :
-                match[0].includes('_xml') ? 'Abrir XML' : 'Ver registro';
-            link.target = '_blank';
-            link.rel = 'noopener noreferrer';
-            paragraph.append(link);
+            paragraph.append(createRecordLink(match[0]));
             cursor = match.index + match[0].length;
         }
         paragraph.append(document.createTextNode(content.slice(cursor)));
+    }
+
+    function createRecordLink(target) {
+        const label = target.includes('_pdf') ? 'Abrir PDF' : target.includes('_xml') ? 'Abrir XML' : 'Ver registro';
+        if (embedded) {
+            const button = document.createElement('button');
+            button.type = 'button';
+            button.className = 'button compact';
+            button.textContent = label;
+            button.addEventListener('click', () => work(() => openEmbedRecord(target), 'Cargando registro…'));
+            return button;
+        }
+        const link = document.createElement('a');
+        link.href = target;
+        link.textContent = label;
+        link.target = '_blank';
+        link.rel = 'noopener noreferrer';
+        return link;
+    }
+
+    async function openEmbedRecord(target) {
+        const query = new URLSearchParams(target);
+        const id = query.get('id');
+        const documentKind = query.get('document');
+        if (documentKind) {
+            const blob = await api('document', { id, kind: documentKind });
+            if (freshViewPending) return;
+            const url = URL.createObjectURL(blob);
+            const download = document.createElement('a');
+            download.href = url;
+            download.download = 'Sistema14-' + id + (documentKind.endsWith('_xml') ? '.xml' : '.pdf');
+            download.click();
+            setTimeout(() => URL.revokeObjectURL(url), 1000);
+            return;
+        }
+        const data = await api('record', { id, kind: query.get('chat_registro') });
+        if (freshViewPending) return;
+        const sections = { conceptos: 'Conceptos', facturas: 'Facturas relacionadas', complementos: 'Complementos relacionados',
+            movimientos: 'Movimientos relacionados', ordenes_stp: 'Órdenes STP' };
+        recordBody.replaceChildren();
+        appendRecordRows(data.filas, false);
+        for (const [name, section] of Object.entries(data.secciones || {})) {
+            if (section.filas.length === 0 || !sections[name]) continue;
+            const heading = document.createElement('h3');
+            heading.textContent = sections[name];
+            recordBody.append(heading);
+            appendRecordRows(section.filas, true);
+        }
+        if (!recordDialog.open) recordDialog.showModal();
+        notice();
+    }
+
+    function appendRecordRows(rows, includeRecordLinks) {
+        for (const row of rows) {
+            const list = document.createElement('dl');
+            for (const [field, value] of Object.entries(row)) {
+                if (value === null || (field === 'enlace' && !includeRecordLinks)) continue;
+                const label = document.createElement('dt');
+                label.textContent = field.replaceAll('_', ' ');
+                const detail = document.createElement('dd');
+                if (['enlace', 'pdf', 'xml'].includes(field) && typeof value === 'string' && value.match(recordLink)?.[0] === value) {
+                    detail.append(createRecordLink(value));
+                } else {
+                    detail.textContent = typeof value === 'boolean' ? (value ? 'Sí' : 'No') : String(value);
+                }
+                list.append(label, detail);
+            }
+            recordBody.append(list);
+        }
     }
 
     function renderMessages(rows) {
@@ -210,19 +296,40 @@
         }, 'Cargando conversaciones…').then(focusInput);
     }
 
-    open.addEventListener('click', () => {
+    function showFreshView() {
         hydrated = false;
         clearDraft();
         notice(busy ? 'Cargando conversaciones…' : '', false, busy);
         syncControls();
-        dialog.showModal();
+        if (!embedded) dialog.showModal();
         if (mobile.matches) history.open = false;
         if (busy) {
             freshViewPending = true;
         } else {
             loadFreshView();
         }
-    });
+    }
+
+    if (embedded) {
+        recordDialog.querySelector('[data-chat-embed-close]').addEventListener('click', () => recordDialog.close());
+        notice('Esperando la autorización del portal…');
+        syncControls();
+        window.addEventListener('message', (event) => {
+            if (window.parent === window || event.source !== window.parent || !embedOrigins.includes(event.origin)
+                || event.data?.type !== 's14:chat:authorize' || typeof event.data.ticket !== 'string'
+                || !/^[A-Za-z0-9_-]{1,768}\.[a-f0-9]{64}$/.test(event.data.ticket)
+                || (parentOrigin && parentOrigin !== event.origin)) return;
+            parentOrigin = event.origin;
+            authorization = event.data.ticket;
+            recordDialog.close();
+            recordBody.replaceChildren();
+            confirmation.close();
+            showFreshView();
+        });
+        for (const origin of embedOrigins) window.parent.postMessage({ type: 's14:chat:ready' }, origin);
+    } else {
+        open.addEventListener('click', showFreshView);
+    }
 
     find('dismiss').addEventListener('click', () => dialog.close());
     find('new').addEventListener('click', () => {
@@ -315,12 +422,13 @@
                 }
                 // A reopened dialog clears the draft while this request keeps its original conversation.
                 const attempt = retry;
+                const credential = authorization;
                 if (!attempt.id) {
-                    const data = await api('new', { solicitud: attempt.token }, true);
+                    const data = await api('new', { solicitud: attempt.token }, true, credential);
                     attempt.id = String(data.id);
                     if (!freshViewPending) select(attempt.id);
                 }
-                const data = await api('send', { id: attempt.id, solicitud: attempt.token, mensaje: text }, true);
+                const data = await api('send', { id: attempt.id, solicitud: attempt.token, mensaje: text }, true, credential);
                 renderThread(data);
                 retry = null;
                 notice('Respuesta recibida.');
