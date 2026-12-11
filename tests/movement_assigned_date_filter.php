@@ -104,4 +104,23 @@ if (array_map('intval', array_column($export, 'id')) !== [504]) {
     throw new RuntimeException('El Excel debe devolver el mismo movimiento que el listado.');
 }
 
-echo "Rangos de fecha y búsqueda por monto de movimientos asignados verificados.\n";
+$pdo->exec("INSERT INTO pagos (id, nombre, status, id_factura, empresa, banco, monto, tipo_movimiento)
+    VALUES (565315, '75', 'asignado', 2, 4, 'Banorte', 42376.80, 'Deposito'),
+           (565316, '13', 'asignado', 2, 4, 'Banorte', 42376.81, 'Deposito')");
+foreach (['' => 1, 'document' => 1, 'none' => 0] as $filter => $expected) {
+    $result = $repository->page('asignados', Movements::get('asignados'), '42376.80', 1,
+        documentFilters: $filter === '' ? [] : [$filter]);
+    if ($result['total'] !== $expected || ($expected === 1 && (int) $result['rows'][0]['id'] !== 565315)) {
+        throw new RuntimeException('La bandera 2 debe aparecer en el listado general y Con documento, y quedar fuera de Sin documento.');
+    }
+}
+$internal = $repository->page('asignados', Movements::get('asignados'), '42376.81', 1, documentFilters: ['internal']);
+if ($internal['total'] !== 1 || !empty($internal['rows'][0]['matched_invoice_id'])) {
+    throw new RuntimeException('Un depósito interno con bandera 2 debe aparecer sin una factura vinculada.');
+}
+$export = iterator_to_array($repository->assignedExportRows('42376.80'));
+if (count($export) !== 1 || (int) $export[0]['id'] !== 565315 || $export[0]['id_factura'] !== '') {
+    throw new RuntimeException('El Excel debe incluir el movimiento sin confundir la bandera con un ID de factura.');
+}
+
+echo "Rangos de fecha, búsqueda por monto y bandera documental verificados.\n";

@@ -396,6 +396,9 @@ $check($ids($run('consultar_pagos', $pendingArgs, $staff)) === [993,991],
     'Conciliación lista depósitos sin documento y excluye la bandera 2, los retiros y las relaciones existentes.');
 $check($ids($run('consultar_pagos', $pendingArgs + ['vista'=>'sin-asignar'], $staff)) === [991], 'Vista Sin asignar.');
 $check($ids($run('consultar_pagos', $pendingArgs + ['vista'=>'asignados'], $staff)) === [993], 'Vista Asignados.');
+$markedAssigned = $run('consultar_pagos', ['vista'=>'asignados','monto'=>88], $client);
+$check($ids($markedAssigned) === [990] && (bool) $markedAssigned['filas'][0]['sin_documento'],
+    'La búsqueda de asignados incluye movimientos que no requieren documento.');
 $check(str_contains($lookupAsk('¿Qué depósitos siguen pendientes de conciliar?', 42, $lookupChat), 'Depósitos pendientes de documentar en Movimientos:'),
     'La pregunta dirige al módulo de Movimientos.');
 $wallet = ['vista'=>'cartera','cliente_id'=>101,'desde'=>'2026-01-04','hasta'=>'2026-01-04'];

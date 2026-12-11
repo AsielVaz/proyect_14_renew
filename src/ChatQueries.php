@@ -659,7 +659,7 @@ final class ChatQueries
         $unassigned = "((p.nombre = 0 OR p.nombre = '' OR p.nombre IS NULL)
             AND p.id <> 212733 AND p.monto NOT IN (7.5, 2.88, 8, 1.28, 1.2, 0.8, 5))";
         $assigned = "(p.status = 'asignado' AND p.tipo_movimiento <> 'Abono por comisión'
-            AND p.banco NOT IN ('STP', '99') AND COALESCE(p.id_factura, 0) <> 2)";
+            AND p.banco NOT IN ('STP', '99'))";
         $where .= match ($filters['vista'] ?? null) {
             'sin-asignar' => " AND {$unassigned}",
             'asignados' => " AND {$assigned}",

@@ -556,6 +556,9 @@ final class MovementRepository
         if (strcasecmp(trim((string) $payment['tipo_movimiento']), 'Retiro') === 0) {
             throw new RuntimeException('Los retiros no se pueden relacionar con documentos.');
         }
+        if ((int) ($payment['id_factura'] ?? 0) === 2) {
+            throw new RuntimeException('El movimiento está marcado como que no requiere documento.');
+        }
         if (Movements::invoiceDocumentId($payment['id_factura'] ?? null) > 0
             || self::positiveIntegerReference($payment['id_factura_res'] ?? null) > 0) {
             throw new RuntimeException('El movimiento ya tiene una factura o complemento relacionado.');
@@ -581,7 +584,7 @@ final class MovementRepository
     {
         $targetRows = [];
         foreach ($rows as &$row) {
-            if ((int) ($row['client_id'] ?? 0) !== 13) {
+            if ((int) ($row['client_id'] ?? 0) !== 13 || (int) ($row['id_factura'] ?? 0) === 2) {
                 continue;
             }
             $linkedInvoiceId = (int) ($row['id_factura'] ?? 0);
@@ -624,7 +627,7 @@ final class MovementRepository
         }
 
         foreach ($rows as &$row) {
-            if ((int) ($row['client_id'] ?? 0) !== 13) {
+            if ((int) ($row['client_id'] ?? 0) !== 13 || (int) ($row['id_factura'] ?? 0) === 2) {
                 continue;
             }
             $key = number_format(round((float) ($row['monto'] ?? 0), 2), 2, '.', '');
@@ -1308,9 +1311,6 @@ final class MovementRepository
             'withdrawal' => " AND p.tipo_movimiento = 'Retiro'",
             default => '',
         };
-        $assignedMarkerCondition = $view === 'asignados'
-            ? ' AND COALESCE(p.id_factura, 0) <> 2'
-            : '';
         $base = "SELECT p.id, p.nombre AS client_id, p.status, p.id_factura, p.id_factura_res,
                         client_balance.facturas_vivas AS pending_invoice_count,
                         c.id AS bank_capture_id, CAST(c.razon AS UNSIGNED) AS bank_capture_company_id,
@@ -1344,7 +1344,7 @@ final class MovementRepository
             ],
             'asignados', 'reasignar' => [
                 $base . " WHERE p.status = 'asignado' AND p.tipo_movimiento <> 'Abono por comisión'
-                          AND p.banco <> 'STP' AND p.banco <> '99'" . $assignedMarkerCondition
+                          AND p.banco <> 'STP' AND p.banco <> '99'"
                     . $assignedDocumentCondition . $assignedMovementTypeCondition
                     . ($filterByClient ? '' : ' ORDER BY p.id DESC LIMIT 500'),
                 '`id` DESC',

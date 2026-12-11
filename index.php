@@ -2562,6 +2562,7 @@ $passkeys = $securityModule ? passkey_repository()->publicCredentialsForUser(cur
                             trim((string) ($row['tipo_movimiento'] ?? '')),
                             'Retiro'
                         ) === 0;
+                        $movementNeedsNoDocument = (int) ($row['id_factura'] ?? 0) === 2;
                         $movementInvoiceId = Movements::invoiceDocumentId($row['id_factura'] ?? null);
                         $rawMovementComplementId = trim((string) ($row['id_factura_res'] ?? ''));
                         $movementComplementId = preg_match('/^[0-9]+$/D', $rawMovementComplementId)
@@ -2591,6 +2592,7 @@ $passkeys = $securityModule ? passkey_repository()->publicCredentialsForUser(cur
                             && ($clientPortal === null || $clientPortal->canIssue($linkedPpdIssuer));
                         ?>
                         <?php $canCreateMovementComplement = $hasMovementContextActions
+                            && !$movementNeedsNoDocument
                             && $canIssueFiscalDocuments
                             && !$isWithdrawalMovement
                             && (string) ($row['status'] ?? '') === 'asignado'
@@ -2600,6 +2602,7 @@ $passkeys = $securityModule ? passkey_repository()->publicCredentialsForUser(cur
                             && (!$hasStoredMovementDocument || $canComplementLinkedPpd)
                             && $matchedMovementInvoiceId <= 0; ?>
                         <?php $canCreateMovementInvoice = $hasMovementContextActions
+                            && !$movementNeedsNoDocument
                             && $canIssueFiscalDocuments
                             && !$isWithdrawalMovement
                             && (string) ($row['status'] ?? '') === 'asignado'
@@ -2608,18 +2611,21 @@ $passkeys = $securityModule ? passkey_repository()->publicCredentialsForUser(cur
                             && !$hasStoredMovementDocument
                             && $matchedMovementInvoiceId <= 0;
                         $canAssignMovementDocument = $clientPortal === null && $movementKey === 'asignados'
+                            && !$movementNeedsNoDocument
                             && !$isWithdrawalMovement
                             && (string) ($row['status'] ?? '') === 'asignado'
                             && (int) ($row['company_id'] ?? 0) > 0
                             && !$hasStoredMovementDocument
                             && $matchedMovementInvoiceId <= 0;
                         $canMarkMovementWithoutDocument = $movementKey === 'asignados'
+                            && !$movementNeedsNoDocument
                             && $isMovementAdministrator
                             && !$isWithdrawalMovement
                             && (string) ($row['status'] ?? '') === 'asignado'
                             && !$hasStoredMovementDocument
                             && $matchedMovementInvoiceId <= 0;
                         $movementComplementUnavailableWithoutDocuments = $hasMovementContextActions
+                            && !$movementNeedsNoDocument
                             && $canIssueFiscalDocuments
                             && !$isWithdrawalMovement
                             && (string) ($row['status'] ?? '') === 'asignado'
@@ -2713,6 +2719,9 @@ $passkeys = $securityModule ? passkey_repository()->publicCredentialsForUser(cur
                                         <?= e(display_field_value((string) $columnKey, $row[$columnKey] ?? null, $format)) ?>
                                     <?php endif; ?>
                                     </span>
+                                    <?php if ($movementKey === 'asignados' && $columnKey === 'tipo_movimiento' && $movementNeedsNoDocument): ?>
+                                        <span class="movement-cell-secondary">No requiere documento</span>
+                                    <?php endif; ?>
                                     <?php foreach ($secondaryColumns as $secondaryKey => $secondaryLabel): ?>
                                         <?php
                                         if (is_int($secondaryKey)) {
@@ -2785,7 +2794,7 @@ $passkeys = $securityModule ? passkey_repository()->publicCredentialsForUser(cur
                                                 <button type="button" class="record-menu-trigger" data-record-menu-trigger aria-label="Abrir acciones del movimiento #<?= e($row['id']) ?>">•••</button>
                                                 <?php require __DIR__ . '/views/movement-fiscal-actions.php'; ?>
                                                 <?php if ($canMarkMovementWithoutDocument): ?>
-                                                    <div class="record-action-source" hidden><form method="post" data-confirm="¿Confirmas que el movimiento #<?= e($row['id']) ?> no requiere factura, complemento ni otro documento? Dejará de aparecer en Movimientos asignados y en sus conteos." data-confirm-title="Movimiento sin documento"><input type="hidden" name="csrf_token" value="<?= e(csrf_token()) ?>"><input type="hidden" name="action" value="movement_mark_without_document"><input type="hidden" name="payment_id" value="<?= e($row['id']) ?>"><input type="hidden" name="return_url" value="<?= e($movementReturnUrl) ?>"><button type="submit" data-record-action data-action-label="Movimiento sin documento" data-action-icon="—">Movimiento sin documento</button></form></div>
+                                                    <div class="record-action-source" hidden><form method="post" data-confirm="¿Confirmas que el movimiento #<?= e($row['id']) ?> no requiere factura, complemento ni otro documento?" data-confirm-title="Movimiento sin documento"><input type="hidden" name="csrf_token" value="<?= e(csrf_token()) ?>"><input type="hidden" name="action" value="movement_mark_without_document"><input type="hidden" name="payment_id" value="<?= e($row['id']) ?>"><input type="hidden" name="return_url" value="<?= e($movementReturnUrl) ?>"><button type="submit" data-record-action data-action-label="Movimiento sin documento" data-action-icon="—">Movimiento sin documento</button></form></div>
                                                 <?php endif; ?>
                                             <?php endif; ?>
                                         </div>
@@ -2798,7 +2807,7 @@ $passkeys = $securityModule ? passkey_repository()->publicCredentialsForUser(cur
                                         <button type="button" class="record-menu-trigger" data-record-menu-trigger aria-label="Abrir acciones del movimiento #<?= e($row['id']) ?>">•••</button>
                                         <?php require __DIR__ . '/views/movement-fiscal-actions.php'; ?>
                                         <?php if ($canMarkMovementWithoutDocument): ?>
-                                            <div class="record-action-source" hidden><form method="post" data-confirm="¿Confirmas que el movimiento #<?= e($row['id']) ?> no requiere factura, complemento ni otro documento? Dejará de aparecer en Movimientos asignados y en sus conteos." data-confirm-title="Movimiento sin documento"><input type="hidden" name="csrf_token" value="<?= e(csrf_token()) ?>"><input type="hidden" name="action" value="movement_mark_without_document"><input type="hidden" name="payment_id" value="<?= e($row['id']) ?>"><input type="hidden" name="return_url" value="<?= e($movementReturnUrl) ?>"><button type="submit" data-record-action data-action-label="Movimiento sin documento" data-action-icon="—">Movimiento sin documento</button></form></div>
+                                            <div class="record-action-source" hidden><form method="post" data-confirm="¿Confirmas que el movimiento #<?= e($row['id']) ?> no requiere factura, complemento ni otro documento?" data-confirm-title="Movimiento sin documento"><input type="hidden" name="csrf_token" value="<?= e(csrf_token()) ?>"><input type="hidden" name="action" value="movement_mark_without_document"><input type="hidden" name="payment_id" value="<?= e($row['id']) ?>"><input type="hidden" name="return_url" value="<?= e($movementReturnUrl) ?>"><button type="submit" data-record-action data-action-label="Movimiento sin documento" data-action-icon="—">Movimiento sin documento</button></form></div>
                                         <?php endif; ?>
                                     <?php else: ?>
                                         <span aria-hidden="true">—</span>

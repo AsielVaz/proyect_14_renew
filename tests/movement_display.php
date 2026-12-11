@@ -61,8 +61,8 @@ $sourceMethod = $repositoryReflection->getMethod('source');
 [$unassignedSource] = $sourceMethod->invoke($repository, 'sin-asignar', true, [], '');
 
 if (!str_contains($withDocumentSource, 'COALESCE(p.id_factura, 0) > 0')
-    || !str_contains($withDocumentSource, 'COALESCE(p.id_factura, 0) <> 2')) {
-    throw new RuntimeException('La bandera id_factura = 2 debe excluirse del listado y conteo de asignados.');
+    || str_contains($withDocumentSource, 'COALESCE(p.id_factura, 0) <> 2')) {
+    throw new RuntimeException('La bandera id_factura = 2 debe incluirse en Con documento.');
 }
 if (!str_contains($withoutDocumentSource, 'COALESCE(p.id_factura, 0) <= 0')
     || str_contains($withoutDocumentSource, 'COALESCE(p.id_factura, 0) = 2')) {
