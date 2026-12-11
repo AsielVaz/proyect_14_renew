@@ -54,8 +54,7 @@
     };
 
     const updateOption = (option) => {
-        const selected = option.querySelector('input[type="radio"]:checked');
-        option.classList.toggle('is-selected', Boolean(selected && selected.value !== '0'));
+        option.classList.toggle('is-selected', option.querySelector('input[type="checkbox"]').checked);
     };
 
     const setVisible = (option, visible) => {

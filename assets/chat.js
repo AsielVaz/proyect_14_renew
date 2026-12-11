@@ -28,8 +28,10 @@
     let offset = 0;
     let retry = null;
     let hydrated = false;
+    let freshViewPending = false;
 
     function notice(text = '', error = false, loading = false) {
+        if (freshViewPending) return;
         status.textContent = text;
         status.dataset.error = String(error);
         status.dataset.loading = String(loading);
@@ -90,6 +92,7 @@
             if (status.dataset.loading === 'true') notice();
             busy = false;
             syncControls();
+            if (freshViewPending) loadFreshView();
         }
     }
 
@@ -139,6 +142,7 @@
     }
 
     function renderThread(data) {
+        if (freshViewPending) return;
         select(data.conversacion.id);
         title.textContent = data.conversacion.titulo || 'Nueva conversación';
         closed = Boolean(data.conversacion.cerrado_en);
@@ -157,6 +161,12 @@
         empty.hidden = false;
         older.hidden = true;
         messages.replaceChildren();
+    }
+
+    function clearDraft() {
+        retry = null;
+        input.value = '';
+        resetThread();
     }
 
     async function loadList(append = false) {
@@ -187,39 +197,37 @@
     }
 
     function focusInput() {
-        if (!closed && dialog.open) input.focus();
+        if (hydrated && !busy && !closed && dialog.open) input.focus();
+    }
+
+    function loadFreshView() {
+        if (freshViewPending) clearDraft();
+        freshViewPending = false;
+        if (!dialog.open) return;
+        work(async () => {
+            await loadList();
+            hydrated = true;
+        }, 'Cargando conversaciones…').then(focusInput);
     }
 
     open.addEventListener('click', () => {
+        hydrated = false;
+        clearDraft();
+        notice(busy ? 'Cargando conversaciones…' : '', false, busy);
+        syncControls();
         dialog.showModal();
         if (mobile.matches) history.open = false;
-        if (busy) return;
-        const previous = active;
-        hydrated = false;
-        resetThread();
-        work(async () => {
-            await loadList();
-            const id = previous || threads.querySelector('[data-thread]')?.dataset.thread;
-            if (id) {
-                try {
-                    renderThread(await api('thread', { id }));
-                } catch (error) {
-                    if (error.status !== 404) throw error;
-                    retry = null;
-                    input.value = '';
-                }
-            }
-            hydrated = true;
-            notice(closed ? 'La conversación está cerrada.' : '');
-        }, 'Cargando conversaciones…');
+        if (busy) {
+            freshViewPending = true;
+        } else {
+            loadFreshView();
+        }
     });
 
     find('dismiss').addEventListener('click', () => dialog.close());
     find('new').addEventListener('click', () => {
         if (busy) return;
-        retry = null;
-        input.value = '';
-        resetThread();
+        clearDraft();
         if (mobile.matches) history.open = false;
         notice();
         syncControls();
@@ -244,6 +252,7 @@
         const first = messages.firstElementChild;
         if (!first) return;
         const data = await api('thread', { id: active, antes: first.dataset.id });
+        if (freshViewPending) return;
         const height = transcript.scrollHeight;
         messages.prepend(renderMessages(data.mensajes));
         older.hidden = !data.hay_mas;
@@ -304,16 +313,19 @@
                     const bytes = crypto.getRandomValues(new Uint8Array(16));
                     retry = { id: active, text, token: Array.from(bytes, (part) => part.toString(16).padStart(2, '0')).join('') };
                 }
-                if (!active) {
-                    const data = await api('new', { solicitud: retry.token }, true);
-                    select(data.id);
-                    retry.id = active;
+                // A reopened dialog clears the draft while this request keeps its original conversation.
+                const attempt = retry;
+                if (!attempt.id) {
+                    const data = await api('new', { solicitud: attempt.token }, true);
+                    attempt.id = String(data.id);
+                    if (!freshViewPending) select(attempt.id);
                 }
-                const data = await api('send', { id: active, solicitud: retry.token, mensaje: text }, true);
+                const data = await api('send', { id: attempt.id, solicitud: attempt.token, mensaje: text }, true);
                 renderThread(data);
                 retry = null;
                 notice('Respuesta recibida.');
             } catch (error) {
+                if (freshViewPending) throw error;
                 input.value = draft;
                 if (active) {
                     try {

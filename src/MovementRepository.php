@@ -302,6 +302,7 @@ final class MovementRepository
               AND f.total_iva BETWEEN :minimum AND :maximum
               AND COALESCE(f.cancelado, 0) = 0
               AND COALESCE(f.desactivado, 0) = 0
+              AND f.uuid IS NOT NULL
               AND (f.id_pago IS NULL OR f.id_pago = 0 OR f.id_pago = :payment_owner)
               AND NOT EXISTS (
                   SELECT 1 FROM pagos linked
@@ -459,7 +460,7 @@ final class MovementRepository
             $table = $documentType === 'invoice' ? 'facturas' : 'facturas_complementos';
             $amountColumn = $documentType === 'invoice' ? 'total_iva' : 'total_factura';
             $cancellationCondition = $documentType === 'invoice'
-                ? 'COALESCE(cancelado, 0) = 0 AND COALESCE(desactivado, 0) = 0'
+                ? 'COALESCE(cancelado, 0) = 0 AND COALESCE(desactivado, 0) = 0 AND uuid IS NOT NULL'
                 : "UPPER(COALESCE(status, '')) <> 'CANCELADO'";
             $documentQuery = $this->pdo->prepare("SELECT id, {$amountColumn} AS amount, razon, id_pago
                 FROM {$table}
