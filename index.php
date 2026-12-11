@@ -3169,7 +3169,8 @@ $passkeys = $securityModule ? passkey_repository()->publicCredentialsForUser(cur
             </div>
             <?php
             $isUserEditor = $key === 'usuarios';
-            $linkedCompanyCount = count(array_filter(array_column($userCompanyOptions, 'linked')));
+            $companyRelationLabels = [1 => 'Facturación particular', 2 => 'Facturación proveedor', 0 => 'Sin relación'];
+            $linkedCompanyCount = count(array_filter($userCompanyOptions, static fn (array $company): bool => $company['tipo_rel'] !== 0));
             $catalogFormGroups = [];
             $catalogSectionDescriptions = $catalog['sections'] ?? [];
             $currentGroup = (string) (array_key_first($catalogSectionDescriptions) ?? 'Datos del registro');
@@ -3268,7 +3269,7 @@ $passkeys = $securityModule ? passkey_repository()->publicCredentialsForUser(cur
                         <header class="user-company-heading">
                             <div>
                                 <h3>Empresas disponibles para facturación</h3>
-                                <p>Marca las empresas que el usuario puede usar para facturar.</p>
+                                <p>Elige el tipo de relación de facturación para cada empresa.</p>
                             </div>
                             <span><strong data-user-company-summary><?= $linkedCompanyCount ?></strong> con relación</span>
                         </header>
@@ -3281,14 +3282,22 @@ $passkeys = $securityModule ? passkey_repository()->publicCredentialsForUser(cur
                         </div>
                         <div class="user-company-grid" data-user-company-grid>
                             <?php foreach ($userCompanyOptions as $company): ?>
-                                <label class="user-company-option<?= $company['linked'] ? ' is-selected' : '' ?>" data-user-company-option data-company-search="<?= e(mb_strtolower(trim($company['razon'] . ' ' . $company['rfc']))) ?>">
-                                    <input type="hidden" name="company_relations[<?= e($company['id']) ?>]" value="0">
-                                    <input type="checkbox" name="company_relations[<?= e($company['id']) ?>]" value="1" <?= $company['linked'] ? 'checked' : '' ?>>
-                                    <span class="user-company-copy">
+                                <div class="user-company-option<?= $company['tipo_rel'] !== 0 ? ' is-selected' : '' ?>" data-user-company-option data-company-search="<?= e(mb_strtolower(trim($company['razon'] . ' ' . $company['rfc']))) ?>">
+                                    <div class="user-company-copy" id="billing-company-<?= e($company['id']) ?>">
                                         <strong><?= e($company['razon']) ?></strong>
                                         <small><?= e($company['rfc'] !== '' ? $company['rfc'] : 'RFC no registrado') ?></small>
-                                    </span>
-                                </label>
+                                    </div>
+                                    <fieldset class="movement-segment-filter" aria-labelledby="billing-company-<?= e($company['id']) ?>">
+                                        <div class="movement-document-segments">
+                                            <?php foreach ($companyRelationLabels as $relationType => $relationLabel): ?>
+                                                <label>
+                                                    <input type="radio" name="company_relations[<?= e($company['id']) ?>]" value="<?= $relationType ?>" <?= $company['tipo_rel'] === $relationType ? 'checked' : '' ?>>
+                                                    <span><?= e($relationLabel) ?></span>
+                                                </label>
+                                            <?php endforeach; ?>
+                                        </div>
+                                    </fieldset>
+                                </div>
                             <?php endforeach; ?>
                         </div>
                         <p class="empty user-company-empty" data-user-company-empty <?= $userCompanyOptions !== [] ? 'hidden' : '' ?>>No hay empresas que coincidan con la búsqueda.</p>

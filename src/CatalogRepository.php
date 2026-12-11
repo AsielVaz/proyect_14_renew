@@ -199,7 +199,7 @@ final class CatalogRepository
      * Guarda el usuario y las empresas que puede utilizar en facturación como
      * una sola operación. Si alguna relación no es válida no se modifica nada.
      *
-     * @param array<int, mixed> $companyRelations Estado de la casilla por ID de empresa.
+     * @param array<int, mixed> $companyRelations Tipos de relación por ID de empresa.
      */
     public function saveUserWithCompanies(
         array $catalog,
@@ -219,17 +219,17 @@ final class CatalogRepository
         });
     }
 
-    /** @return list<array{id: int, razon: string, rfc: string, linked: bool}> */
+    /** @return list<array{id: int, razon: string, rfc: string, tipo_rel: int}> */
     public function userCompanyOptions(?int $userId): array
     {
         $query = $this->pdo->prepare(<<<'SQL'
             SELECT e.id, COALESCE(NULLIF(TRIM(e.razon), ''), CONCAT('Empresa ', e.id)) AS razon,
                    COALESCE(e.rfc, '') AS rfc,
-                   EXISTS (
-                       SELECT 1
+                   COALESCE((
+                       SELECT MAX(CASE WHEN ce.tipo_rel = 2 THEN 2 ELSE 1 END)
                          FROM cliente_empresa ce
                         WHERE ce.id_empresa = e.id AND ce.id_usuario = :user_id
-                   ) AS linked
+                   ), 0) AS tipo_rel
               FROM empresas e
              ORDER BY razon, e.id
             SQL);
@@ -238,7 +238,7 @@ final class CatalogRepository
             'id' => (int) $row['id'],
             'razon' => (string) $row['razon'],
             'rfc' => (string) $row['rfc'],
-            'linked' => (bool) $row['linked'],
+            'tipo_rel' => (int) $row['tipo_rel'],
         ], $query->fetchAll());
     }
 
@@ -250,12 +250,12 @@ final class CatalogRepository
         }
 
         $relations = [];
-        foreach ($companyRelations as $companyId => $checked) {
+        foreach ($companyRelations as $companyId => $type) {
             if (!is_int($companyId) || $companyId <= 0
-                || !in_array($checked, ['0', '1', 0, 1], true)) {
-                throw new RuntimeException('La selección de empresas no es válida.');
+                || !in_array($type, ['0', '1', '2', 0, 1, 2], true)) {
+                throw new RuntimeException('La selección contiene una empresa o un tipo de relación no válido.');
             }
-            $relations[$companyId] = (int) $checked;
+            $relations[$companyId] = (int) $type;
         }
         $selected = array_keys(array_filter($relations));
 
@@ -291,22 +291,23 @@ final class CatalogRepository
         if ($toInsert !== []) {
             $insert = $this->pdo->prepare(
                 'INSERT INTO cliente_empresa (id_usuario, id_empresa, tipo_rel, usuario_crea, fecha_crea)
-                 VALUES (:user, :company, 1, :operator, NOW())'
+                 VALUES (:user, :company, :type, :operator, NOW())'
             );
             foreach ($toInsert as $companyId) {
                 $insert->execute([
                     'user' => $userId, 'company' => $companyId,
-                    'operator' => $operatorId,
+                    'type' => $relations[$companyId], 'operator' => $operatorId,
                 ]);
             }
         }
 
         if ($toUpdate !== []) {
             $update = $this->pdo->prepare(
-                'UPDATE cliente_empresa SET tipo_rel = 1 WHERE id_usuario = ? AND id_empresa = ? AND NOT (tipo_rel <=> 1)'
+                'UPDATE cliente_empresa SET tipo_rel = ? WHERE id_usuario = ? AND id_empresa = ? AND NOT (tipo_rel <=> ?)'
             );
             foreach ($toUpdate as $companyId) {
-                $update->execute([$userId, $companyId]);
+                $type = $relations[$companyId];
+                $update->execute([$type, $userId, $companyId, $type]);
                 $changed = $changed || $update->rowCount() > 0;
             }
         }
