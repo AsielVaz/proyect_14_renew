@@ -26,6 +26,7 @@ use App\GroupRepository;
 use App\BankingEditorService;
 use App\PaymentNotifierRepository;
 use App\XmlInvoiceImportService;
+use App\XmlComplementImportService;
 
 const APP_ROOT = __DIR__ . '/..';
 
@@ -296,6 +297,12 @@ function xml_invoice_import_service(): XmlInvoiceImportService
 {
     static $service;
     return $service ??= new XmlInvoiceImportService(db());
+}
+
+function xml_complement_import_service(): XmlComplementImportService
+{
+    static $service;
+    return $service ??= new XmlComplementImportService(db());
 }
 
 function payment_complement_repository(): PaymentComplementRepository

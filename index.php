@@ -318,7 +318,12 @@ $securityModule = $securityView === 'passkeys';
 $bankingView = (string) ($_GET['banking'] ?? '');
 $bankingModule = $bankingView === 'editor';
 $devView = (string) ($_GET['dev'] ?? '');
-$devModule = $devView === 'xml-invoices';
+$xmlComplementModule = $devView === 'xml-complements';
+$devModule = $devView === 'xml-invoices' || $xmlComplementModule;
+$xmlImportUrl = '?dev=' . $devView;
+$xmlImportLabel = $xmlComplementModule ? 'Carga de complementos XML' : 'Carga de XML';
+$xmlImportKey = $xmlComplementModule ? 'xml_complement' : 'xml_invoice';
+$xmlImportSessionKey = $xmlImportKey . '_imports';
 if ($bankingModule && !BankingEditorService::isAllowed((string) (current_user()['type'] ?? ''))) {
     flash('error', 'Solo un administrador puede abrir el editor del banking.');
     redirect('./');
@@ -967,8 +972,8 @@ try {
                 throw new RuntimeException('Acción de facturación no permitida.');
             }
         } elseif ($devModule) {
-            if ($postAction === 'xml_invoice_preview') {
-                $file = $_FILES['invoice_xml'] ?? null;
+            if ($postAction === $xmlImportKey . '_preview') {
+                $file = $_FILES[$xmlComplementModule ? 'complement_xml' : 'invoice_xml'] ?? null;
                 if (!is_array($file) || (int) ($file['error'] ?? UPLOAD_ERR_NO_FILE) !== UPLOAD_ERR_OK) {
                     throw new RuntimeException('Selecciona un archivo XML válido para continuar.');
                 }
@@ -981,19 +986,30 @@ try {
                 }
                 $xml = file_get_contents($temporaryPath);
                 if ($xml === false) throw new RuntimeException('No fue posible leer el archivo XML.');
-                xml_invoice_import_service()->inspect($xml);
-                foreach ((array) ($_SESSION['xml_invoice_imports'] ?? []) as $oldToken => $stored) {
-                    if ((int) ($stored['created'] ?? 0) < time() - 3600) unset($_SESSION['xml_invoice_imports'][$oldToken]);
+                $importer = $xmlComplementModule ? xml_complement_import_service() : xml_invoice_import_service();
+                if ($xmlComplementModule) {
+                    $importer->parse($xml);
+                } else {
+                    $importer->inspect($xml);
+                }
+                foreach ((array) ($_SESSION[$xmlImportSessionKey] ?? []) as $oldToken => $stored) {
+                    if ((int) ($stored['created'] ?? 0) < time() - 3600) unset($_SESSION[$xmlImportSessionKey][$oldToken]);
                 }
                 $importToken = bin2hex(random_bytes(20));
-                $_SESSION['xml_invoice_imports'][$importToken] = ['xml' => $xml, 'created' => time()];
-                redirect('?dev=xml-invoices&token=' . rawurlencode($importToken));
-            } elseif ($postAction === 'xml_invoice_save') {
+                $_SESSION[$xmlImportSessionKey][$importToken] = ['xml' => $xml, 'created' => time()];
+                redirect($xmlImportUrl . '&token=' . rawurlencode($importToken));
+            } elseif ($postAction === $xmlImportKey . '_save') {
                 $importToken = (string) ($_POST['import_token'] ?? '');
-                $stored = $_SESSION['xml_invoice_imports'][$importToken] ?? null;
+                $stored = $_SESSION[$xmlImportSessionKey][$importToken] ?? null;
                 if (!preg_match('/^[a-f0-9]{40}$/D', $importToken) || !is_array($stored)
                     || (int) ($stored['created'] ?? 0) < time() - 3600) {
                     throw new RuntimeException('La vista previa venció. Carga nuevamente el archivo XML.');
+                }
+                if ($xmlComplementModule) {
+                    $complementId = xml_complement_import_service()->save((string) $stored['xml'], current_operator_id());
+                    unset($_SESSION[$xmlImportSessionKey][$importToken]);
+                    flash('success', 'Complemento #' . $complementId . ' importado y vinculado a sus facturas.');
+                    redirect('?complement=detail&id=' . $complementId);
                 }
                 $invoiceId = xml_invoice_import_service()->save(
                     (string) ($stored['xml'] ?? ''),
@@ -1001,7 +1017,7 @@ try {
                     (int) ($_POST['receiver_id'] ?? 0),
                     current_operator_id()
                 );
-                unset($_SESSION['xml_invoice_imports'][$importToken]);
+                unset($_SESSION[$xmlImportSessionKey][$importToken]);
                 flash('success', 'Factura #' . $invoiceId . ' importada desde el XML con todos sus conceptos.');
                 redirect('?invoice=list');
             } else {
@@ -1191,7 +1207,7 @@ try {
         ? '?movement=capturas-manuales&view=manual&action=form'
         : ($movementKey === 'capturas-manuales'
             ? '?movement=capturas-manuales&view=' . rawurlencode((string) ($_POST['return_view'] ?? 'manual'))
-            : ($devModule ? '?dev=xml-invoices' : ($complementModule ? '?complement=' . rawurlencode($complementView) : ($invoiceModule ? '?invoice=' . rawurlencode($invoiceView) : ($movement ? '?movement=' . rawurlencode($movementKey) : ($catalog ? '?catalog=' . rawurlencode($key) : './'))))));
+            : ($devModule ? $xmlImportUrl : ($complementModule ? '?complement=' . rawurlencode($complementView) : ($invoiceModule ? '?invoice=' . rawurlencode($invoiceView) : ($movement ? '?movement=' . rawurlencode($movementKey) : ($catalog ? '?catalog=' . rawurlencode($key) : './'))))));
     redirect($target);
 }
 
@@ -1339,19 +1355,20 @@ $paymentNotifierRecipients = $movementKey === 'notificador'
 $xmlInvoiceToken = $devModule ? (string) ($_GET['token'] ?? '') : '';
 $xmlInvoicePreview = null;
 if ($devModule && $xmlInvoiceToken !== '') {
-    $storedImport = $_SESSION['xml_invoice_imports'][$xmlInvoiceToken] ?? null;
+    $storedImport = $_SESSION[$xmlImportSessionKey][$xmlInvoiceToken] ?? null;
     if (!preg_match('/^[a-f0-9]{40}$/D', $xmlInvoiceToken) || !is_array($storedImport)
         || (int) ($storedImport['created'] ?? 0) < time() - 3600) {
-        unset($_SESSION['xml_invoice_imports'][$xmlInvoiceToken]);
+        unset($_SESSION[$xmlImportSessionKey][$xmlInvoiceToken]);
         flash('error', 'La vista previa del XML venció. Carga nuevamente el archivo.');
-        redirect('?dev=xml-invoices');
+        redirect($xmlImportUrl);
     }
     try {
-        $xmlInvoicePreview = xml_invoice_import_service()->inspect((string) ($storedImport['xml'] ?? ''));
+        $importer = $xmlComplementModule ? xml_complement_import_service() : xml_invoice_import_service();
+        $xmlInvoicePreview = $importer->inspect((string) ($storedImport['xml'] ?? ''));
     } catch (Throwable $exception) {
-        unset($_SESSION['xml_invoice_imports'][$xmlInvoiceToken]);
+        unset($_SESSION[$xmlImportSessionKey][$xmlInvoiceToken]);
         flash('error', $exception->getMessage());
-        redirect('?dev=xml-invoices');
+        redirect($xmlImportUrl);
     }
 }
 $passkeys = $securityModule ? passkey_repository()->publicCredentialsForUser(current_operator_id()) : [];
@@ -1365,7 +1382,7 @@ $passkeys = $securityModule ? passkey_repository()->publicCredentialsForUser(cur
     <link rel="icon" href="assets/favicon.ico?v=20261119" sizes="any">
     <link rel="icon" type="image/png" sizes="32x32" href="assets/favicon-32.png?v=20261119">
     <link rel="apple-touch-icon" sizes="180x180" href="assets/apple-touch-icon.png?v=20261119">
-    <title><?= e($devModule ? 'Carga de XML' : ($securityModule ? 'Llaves de acceso' : ($statistic['label'] ?? ($groupModule ? ($groupData['nombre'] ?? 'Grupos') : ($companyModule ? ($companyData['razon'] ?? 'Empresas') : ($complementModule ? ($complementView === 'create' ? 'Nuevo complemento de pago' : ($complementView === 'detail' ? 'Facturas asociadas al complemento' : 'Complementos de pago')) : ($invoiceModule ? ($invoiceView === 'create' ? 'Crear factura' : ($invoiceView === 'complements' ? 'Complementos asociados' : 'Facturas')) : ($catalog['label'] ?? $report['label'] ?? $movement['label'] ?? 'Sistema 14')))))))) ?> · Sistema 14</title>
+    <title><?= e($devModule ? $xmlImportLabel : ($securityModule ? 'Llaves de acceso' : ($statistic['label'] ?? ($groupModule ? ($groupData['nombre'] ?? 'Grupos') : ($companyModule ? ($companyData['razon'] ?? 'Empresas') : ($complementModule ? ($complementView === 'create' ? 'Nuevo complemento de pago' : ($complementView === 'detail' ? 'Facturas asociadas al complemento' : 'Complementos de pago')) : ($invoiceModule ? ($invoiceView === 'create' ? 'Crear factura' : ($invoiceView === 'complements' ? 'Complementos asociados' : 'Facturas')) : ($catalog['label'] ?? $report['label'] ?? $movement['label'] ?? 'Sistema 14')))))))) ?> · Sistema 14</title>
     <!-- theme.css contiene todos los tokens visuales; app.css define componentes. -->
     <link rel="stylesheet" href="assets/theme.css">
     <link rel="stylesheet" href="<?= e(versioned_asset('assets/app.css')) ?>">
@@ -1462,7 +1479,8 @@ $passkeys = $securityModule ? passkey_repository()->publicCredentialsForUser(cur
                         <span></span><?= e($reports[$navKey]['label']) ?>
                     </a>
                 <?php endforeach; ?>
-                <a class="<?= $devModule ? 'active' : '' ?>" href="?dev=xml-invoices"><span></span>Carga de XML</a>
+                <a class="<?= $devView === 'xml-invoices' ? 'active' : '' ?>" href="?dev=xml-invoices"><span></span>Carga de XML</a>
+                <a class="<?= $xmlComplementModule ? 'active' : '' ?>" href="?dev=xml-complements"><span></span>Carga de complementos XML</a>
             </div>
         </details>
         <details class="catalog-menu statistics-menu" <?= $statisticsModule ? 'open' : '' ?>>
@@ -1500,7 +1518,7 @@ $passkeys = $securityModule ? passkey_repository()->publicCredentialsForUser(cur
     <header class="topbar">
         <div class="topbar-copy">
             <p class="eyebrow"><?= $devModule ? 'Herramientas de desarrollo' : ($securityModule ? 'Seguridad de la cuenta' : ($statisticsModule ? 'Análisis operativo' : ($groupModule ? 'Carteras agrupadas' : ($companyModule ? 'Tesorería por empresa' : ($invoiceModule || $complementModule ? 'Facturación CFDI' : ($report || in_array($movementKey, ['totales', 'stp'], true) ? 'Consulta y análisis' : ($movement ? 'Operación' : 'Administración'))))))) ?></p>
-            <h1><?= e($devModule ? 'Carga de XML' : ($securityModule ? 'Llaves de acceso' : ($statistic['label'] ?? ($groupModule ? ($groupData['nombre'] ?? 'Grupos de carteras') : ($companyModule ? ($companyData['razon'] ?? 'Panel de empresas') : ($complementModule ? ($complementView === 'create' ? 'Nuevo complemento de pago' : ($complementView === 'detail' ? 'Facturas asociadas al complemento' : 'Complementos de pago')) : ($invoiceModule ? ($invoiceView === 'create' ? 'Crear factura' : ($invoiceView === 'complements' ? 'Complementos asociados' : 'Facturas')) : ($catalog['label'] ?? $report['label'] ?? ($movementAction === 'transfer' && $action === 'form' ? 'Nuevo traspaso' : ($movement['label'] ?? 'Panel principal')))))))))) ?></h1>
+            <h1><?= e($devModule ? $xmlImportLabel : ($securityModule ? 'Llaves de acceso' : ($statistic['label'] ?? ($groupModule ? ($groupData['nombre'] ?? 'Grupos de carteras') : ($companyModule ? ($companyData['razon'] ?? 'Panel de empresas') : ($complementModule ? ($complementView === 'create' ? 'Nuevo complemento de pago' : ($complementView === 'detail' ? 'Facturas asociadas al complemento' : 'Complementos de pago')) : ($invoiceModule ? ($invoiceView === 'create' ? 'Crear factura' : ($invoiceView === 'complements' ? 'Complementos asociados' : 'Facturas')) : ($catalog['label'] ?? $report['label'] ?? ($movementAction === 'transfer' && $action === 'form' ? 'Nuevo traspaso' : ($movement['label'] ?? 'Panel principal')))))))))) ?></h1>
             <?php if ($dashboardModule): ?><p class="topbar-description">Visión general de saldos, movimientos y carteras de clientes del sistema.</p><?php endif; ?>
             <?php if ($securityModule): ?><p class="topbar-description">Administra los dispositivos que pueden autenticar tu cuenta sin contraseña.</p><?php endif; ?>
         </div>
@@ -1560,7 +1578,7 @@ $passkeys = $securityModule ? passkey_repository()->publicCredentialsForUser(cur
     <?php endif; ?>
 
     <?php if ($devModule): ?>
-        <?php require APP_ROOT . '/views/xml-invoice-upload.php'; ?>
+        <?php require APP_ROOT . ($xmlComplementModule ? '/views/xml-complement-upload.php' : '/views/xml-invoice-upload.php'); ?>
     <?php elseif ($securityModule): ?>
         <?php require APP_ROOT . '/views/passkeys.php'; ?>
     <?php elseif ($groupModule): ?>

@@ -20,6 +20,9 @@ final class XmlInvoiceImportService
     public function inspect(string $xml): array
     {
         $invoice = $this->parse($xml);
+        if ($invoice['voucher_type'] === 'P') {
+            throw new RuntimeException('Usa Carga de complementos XML para un CFDI de recepción de pagos.');
+        }
         $companyQuery = $this->pdo->prepare(
             'SELECT id, razon, rfc FROM empresas WHERE UPPER(REPLACE(TRIM(rfc), " ", "")) = :rfc ORDER BY id'
         );
@@ -41,6 +44,11 @@ final class XmlInvoiceImportService
     }
 
     public function parse(string $xml): array
+    {
+        return $this->parseDocument(self::loadDocument($xml)) + ['xml' => trim($xml)];
+    }
+
+    public static function loadDocument(string $xml): DOMDocument
     {
         $xml = trim($xml);
         if ($xml === '') {
@@ -64,7 +72,14 @@ final class XmlInvoiceImportService
             $detail = $errors !== [] ? trim((string) $errors[0]->message) : '';
             throw new RuntimeException('El archivo no contiene XML válido.' . ($detail !== '' ? ' ' . $detail : ''));
         }
+        if ($document->doctype !== null) {
+            throw new RuntimeException('El XML contiene declaraciones externas no permitidas.');
+        }
+        return $document;
+    }
 
+    public function parseDocument(DOMDocument $document): array
+    {
         $xpath = new DOMXPath($document);
         $root = $document->documentElement;
         if (strcasecmp($root->localName, 'Comprobante') !== 0) {
@@ -164,7 +179,6 @@ final class XmlInvoiceImportService
                 'xml' => $document->saveXML($stamp) ?: '',
             ],
             'concepts' => $concepts,
-            'xml' => $xml,
         ];
     }
 

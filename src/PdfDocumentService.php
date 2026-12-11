@@ -594,8 +594,10 @@ final class PdfDocumentService
     private function paymentSummary(FiscalPdf $pdf, array $row, array $relations): void
     {
         $this->sectionLabel($pdf, 'Información del pago');
-        $total = array_sum(array_map(static fn (array $relation): float => (float) ($relation['monto'] ?? 0), $relations));
-        if ($total <= 0) $total = (float) ($row['total_factura'] ?? 0);
+        $total = (float) ($row['total_factura'] ?? 0);
+        if ($total <= 0) {
+            $total = array_sum(array_map(static fn (array $relation): float => (float) ($relation['monto'] ?? 0), $relations));
+        }
         $y = $pdf->GetY() + 2;
         $this->infoStrip($pdf, self::LEFT, $y, 116, [
             ['Fecha del pago', $this->date((string) ($row['fecha_pago'] ?? ''))],
@@ -1018,6 +1020,19 @@ final class PdfDocumentService
         $query->execute(['id' => $id]);
         $row = $query->fetch();
         if (!$row) throw new RuntimeException('El complemento solicitado no existe.');
+        if (!empty($row['xml_firmado'])) {
+            try {
+                $xml = XmlInvoiceImportService::loadDocument((string) $row['xml_firmado']);
+                $xpath = new \DOMXPath($xml);
+                $code = $xpath->evaluate('string(/*[local-name()="Comprobante"]/*[local-name()="Receptor"]/@UsoCFDI)');
+                if ($code !== '' && $code !== ($row['uso_clave'] ?? '')) {
+                    $row['uso_clave'] = $code;
+                    $row['uso_cfdi_descripcion'] = '';
+                }
+            } catch (RuntimeException) {
+                // Los complementos históricos también pueden usar los datos del catálogo.
+            }
+        }
         return $row;
     }
 
