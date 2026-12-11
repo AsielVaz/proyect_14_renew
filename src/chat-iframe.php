@@ -13,8 +13,7 @@ require_once __DIR__ . '/chat.php';
 function handle_chat_iframe(): never
 {
     send_security_headers();
-    $keys = ChatIframeTicket::configuredKeys();
-    $chatEmbedOrigins = array_keys($keys);
+    $key = ChatIframeTicket::configuredKey();
     $route = $_GET['chat_api'] ?? null;
     if ($route === null) {
         if (($_SERVER['REQUEST_METHOD'] ?? '') !== 'GET') {
@@ -22,24 +21,40 @@ function handle_chat_iframe(): never
             http_response_code(405);
             exit;
         }
-        if ($chatEmbedOrigins === []) {
+        if ($key === '') {
             http_response_code(503);
             exit('Chat integrado sin configurar.');
         }
+        $app = parse_url(env_value('APP_URL'));
+        $defaultOrigin = ($app['scheme'] ?? '') . '://' . ($app['host'] ?? '')
+            . (isset($app['port']) ? ':' . $app['port'] : '');
+        $origin = $_GET['origin'] ?? $defaultOrigin;
+        if (!ChatIframeTicket::isOrigin($origin)) {
+            http_response_code(400);
+            exit('El origen del portal no es válido.');
+        }
+        $chatEmbedOrigins = [$origin];
         header_remove('X-Frame-Options');
         header("Content-Security-Policy: default-src 'self'; base-uri 'none'; form-action 'none'; object-src 'none'; "
-            . "frame-ancestors " . implode(' ', $chatEmbedOrigins));
+            . "frame-ancestors " . $origin);
         require dirname(__DIR__) . '/views/chat-iframe.php';
         exit;
     }
 
     header('Content-Type: application/json; charset=UTF-8');
     try {
+        if ($key === '') {
+            throw new ChatException('Chat integrado sin configurar.', 503);
+        }
         $route = is_string($route) ? $route : '';
-        chat_require_method($route);
         $headers = function_exists('getallheaders') ? array_change_key_case(getallheaders()) : [];
         $authorization = (string) ($_SERVER['HTTP_AUTHORIZATION'] ?? $headers['authorization'] ?? '');
-        $claims = ChatIframeTicket::verify($authorization, $keys, time());
+        if ($route === 'ticket') {
+            echo ChatRepository::json(['ok' => true] + chat_iframe_issue_ticket($authorization, $key));
+            exit;
+        }
+        chat_require_method($route);
+        $claims = ChatIframeTicket::verify($authorization, $key, time());
         $pdo = db();
         $access = ChatAccess::load($pdo, $claims['user_id'], $claims['origin']);
         if (!$access->ownsWallet($claims['wallet_id'])) {
@@ -70,6 +85,28 @@ function handle_chat_iframe(): never
         echo ChatRepository::json(['ok' => false, 'mensaje' => 'No fue posible acceder al asistente.']);
     }
     exit;
+}
+
+function chat_iframe_issue_ticket(string $authorization, string $key): array
+{
+    if (($_SERVER['REQUEST_METHOD'] ?? '') !== 'POST') {
+        header('Allow: POST');
+        throw new ChatException('Método no permitido.', 405);
+    }
+    if (!hash_equals('Bearer ' . $key, $authorization)) {
+        throw new ChatException('La clave de integración no es válida.', 401);
+    }
+    $user = chat_number($_POST['user_id'] ?? null);
+    $origin = $_POST['origin'] ?? null;
+    if ($user > 4294967295 || !ChatIframeTicket::isOrigin($origin)) {
+        throw new ChatException('Los datos de integración no son válidos.');
+    }
+    $access = ChatAccess::load(db(), $user, $origin);
+    $wallet = $access->walletId();
+    if ($wallet === null) {
+        throw new ChatException('Tu cuenta no tiene acceso al chat de consultas.', 403);
+    }
+    return ['ticket' => ChatIframeTicket::issue($key, $origin, $user, $wallet, time())];
 }
 
 function chat_iframe_document(ChatQueries $queries, ChatAccess $access, string $kind, int $id): never

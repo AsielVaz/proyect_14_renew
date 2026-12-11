@@ -167,17 +167,18 @@ $conversation = $chatRepository->create(42, $client->signature(), bin2hex(random
 $embedOrigin = 'https://clientes.example.test';
 $embedKey = str_repeat('a', 64);
 $now = time();
-$ticket = static function (array $claims) use ($embedOrigin, $embedKey, $now): string {
-    $payload = rtrim(strtr(base64_encode(json_encode($claims + [
-        'aud' => 's14-chat-iframe', 'origin' => $embedOrigin, 'exp' => $now + 300, 'user_id' => 42, 'wallet_id' => 101,
-    ], JSON_THROW_ON_ERROR)), '+/', '-_'), '=');
-    return 'Bearer ' . $payload . '.' . hash_hmac('sha256', $payload, $embedKey);
-};
-$claims = App\ChatIframeTicket::verify($ticket([]), [$embedOrigin => $embedKey], $now);
-foreach ([$ticket(['exp' => $now]), $ticket(['exp' => $now + 601]), $ticket(['origin' => 'https://otro.example.test']),
-    $ticket(['aud' => 'otra-aplicacion']), $ticket([]) . '0', $ticket(['user_id' => '42'])] as $invalid) {
+$ticket = 'Bearer ' . App\ChatIframeTicket::issue($embedKey, $embedOrigin, 42, 101, $now);
+$claims = App\ChatIframeTicket::verify($ticket, $embedKey, $now);
+foreach ([
+    [$ticket, str_repeat('b', 64), $now],
+    [$ticket, $embedKey, $now + 300],
+    [$ticket, $embedKey, $now - 1],
+    [$ticket . '0', $embedKey, $now],
+    ['Bearer ' . $embedKey, $embedKey, $now],
+    ['Bearer ' . App\ChatIframeTicket::issue($embedKey, 'https://ejemplo.test/ruta', 42, 101, $now), $embedKey, $now],
+] as [$invalid, $verificationKey, $at]) {
     try {
-        App\ChatIframeTicket::verify($invalid, [$embedOrigin => $embedKey], $now);
+        App\ChatIframeTicket::verify($invalid, $verificationKey, $at);
         throw new RuntimeException('El ticket inválido se aceptó.');
     } catch (ChatException $error) {
         $check($error->status === 401, 'Un ticket inválido debe devolver 401.');
@@ -190,6 +191,27 @@ $check($embedAccess->ownsWallet($claims['wallet_id']) && !$embedAccess->ownsWall
     && $embedAccess->previousSignatures() === [] && !$embedAccess->allows('consultar_banco')
     && !$embedAccess->allows('consultar_catalogos') && !$embedAccess->allows('generar_reporte'),
     'El iframe limita módulos y separa los historiales del panel y de otros portales.');
+require_once dirname(__DIR__) . '/src/chat-iframe.php';
+$methodBeforeTicket = $_SERVER['REQUEST_METHOD'] ?? null;
+$postBeforeTicket = $_POST;
+$_SERVER['REQUEST_METHOD'] = 'POST';
+$_POST = ['user_id' => '42', 'origin' => $embedOrigin, 'wallet_id' => '102'];
+$exchange = chat_iframe_issue_ticket('Bearer ' . $embedKey, $embedKey);
+$issued = App\ChatIframeTicket::verify('Bearer ' . $exchange['ticket'], $embedKey, time());
+$check($issued['wallet_id'] === 101 && $issued['origin'] === $embedOrigin,
+    'El intercambio usa la cartera asignada en usuarios aunque la solicitud incluya otra.');
+try {
+    chat_iframe_issue_ticket('Bearer incorrecta', $embedKey);
+    throw new RuntimeException('El intercambio aceptó una clave incorrecta.');
+} catch (ChatException $error) {
+    $check($error->status === 401, 'El intercambio requiere la clave de integración.');
+}
+$_POST = $postBeforeTicket;
+if ($methodBeforeTicket === null) {
+    unset($_SERVER['REQUEST_METHOD']);
+} else {
+    $_SERVER['REQUEST_METHOD'] = $methodBeforeTicket;
+}
 try {
     ChatAccess::load($pdo, 44, $embedOrigin);
     throw new RuntimeException('El iframe aceptó a un administrador.');

@@ -70,6 +70,11 @@ final class ChatAccess
         return $this->client === $wallet;
     }
 
+    public function walletId(): ?int
+    {
+        return $this->client;
+    }
+
     public function signature(): string
     {
         if ($this->embedOrigin !== null) {
