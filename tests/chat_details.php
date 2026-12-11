@@ -87,6 +87,7 @@ $pdo->exec("INSERT INTO pagos VALUES
     (33,'102',10,10,'asignado',12,'23x','23',40,'41',52,'2026-05-02','2026-05-01','2026-05-03','2026-05-04','Deposito','Otro cliente','Oculto','Otro'),
     (34,'101',456321.34,1500,'asignado',NULL,NULL,'23',40,'41',NULL,'2026-05-03','2026-05-01','2026-05-03','2026-05-04','Abono por comisión','Comisión QA','Comisión','Detalle'),
     (456321,'101',1,1,'asignado',NULL,NULL,'23',40,'41',NULL,'2026-05-03','2026-05-01','2026-05-03','2026-05-04','Deposito','ID QA','ID','Detalle')");
+$pdo->exec("ALTER TABLE pagos ADD COLUMN banco VARCHAR(15) NOT NULL DEFAULT 'Banco QA'");
 $pdo->exec('INSERT INTO relacion_factura_pago VALUES (1,32,10,21),(2,32,10,21)');
 $pdo->exec("INSERT INTO pre_ejecuta_plantilla VALUES
     (61,101,'REF-QA',20,'2026-05-01 10:00','2026-05-02 10:00','1','LQ','Liquidado',32,51,NULL,NULL)");
@@ -189,6 +190,8 @@ $otherEmbed = ChatAccess::load($pdo, 42, 'https://otro.example.test');
 $check($embedAccess->ownsWallet($claims['wallet_id']) && !$embedAccess->ownsWallet(102)
     && $embedAccess->signature() !== $client->signature() && $embedAccess->signature() !== $otherEmbed->signature()
     && $embedAccess->previousSignatures() === [] && !$embedAccess->allows('consultar_banco')
+    && !$embedAccess->allows('consultar_stp') && !$embedAccess->allows('consultar_traspasos')
+    && !$embedAccess->allows('consultar_saldos_carteras')
     && !$embedAccess->allows('consultar_catalogos') && !$embedAccess->allows('generar_reporte'),
     'El iframe limita módulos y separa los historiales del panel y de otros portales.');
 require_once dirname(__DIR__) . '/src/chat-iframe.php';
@@ -220,11 +223,35 @@ try {
 }
 $check($chatRepository->conversations(42, $embedAccess->signature(), 0)['conversaciones'] === [],
     'El historial del panel no aparece en el iframe.');
+$oldEmbedScope = hash('sha256', json_encode(['chat_iframe_v1', $embedOrigin, 42, 101], JSON_THROW_ON_ERROR));
+$chatRepository->create(42, $oldEmbedScope, bin2hex(random_bytes(16)));
+$check($chatRepository->conversations(42, $embedAccess->signature(), 0)['conversaciones'] === [],
+    'Los hilos del iframe anteriores a la restricción no se recuperan.');
+$pdo->exec("INSERT INTO pagos (id,nombre,monto,empresa,id_factura,id_factura_res,tipo_movimiento,banco,fecha_banco) VALUES
+    (981001,'101',55,'23',10,NULL,'Deposito','Banco QA','2026-04-30'),
+    (981002,'101',55,'23',10,NULL,'Deposito','STP','2026-04-30'),
+    (981003,'101',55,'23',2,NULL,'Deposito','Banco QA','2026-04-30'),
+    (981004,'101',55,'23',12,NULL,'Deposito','Banco QA','2026-04-30'),
+    (981005,'101',55,'23',NULL,'24','Deposito','Banco QA','2026-04-30')");
+$check($ids($run('consultar_pagos', ['monto'=>55], $embedAccess)) === [981005, 981001]
+    && $run('consultar_pagos', ['monto'=>55, 'contar'=>true], $embedAccess)['totales']['registros'] === 2,
+    'El iframe busca y cuenta únicamente pagos asociados a facturas propias, también mediante complemento.');
+$check($ids($run('consultar_pagos', ['factura_id'=>10], $embedAccess)) === [981001]
+    && $run('detalle_movimiento', ['id'=>32], $embedAccess)['filas'] === []
+    && $run('detalle_complemento', ['id'=>21], $embedAccess)['filas'] === [],
+    'Excluye el pago con orden vinculada y los complementos que mezclan carteras.');
 $embedThread = $chatRepository->create(42, $embedAccess->signature(), bin2hex(random_bytes(16)));
 $embedResponse = $chat->ask(42, $embedThread, bin2hex(random_bytes(16)), '¿Cuál es la factura más reciente?', $embedAccess);
+$embedMovement = $queries->record('movimiento', 981001, $embedAccess);
 $check(str_contains(end($embedResponse['mensajes'])['contenido'], 'Factura #17')
-    && !isset($queries->record('movimiento', 32, $embedAccess)['secciones']['lineas_bancarias']),
-    'El iframe usa el motor y la cartera autorizada, sin revelar líneas bancarias.');
+    && !isset($embedMovement['secciones']['lineas_bancarias']) && !isset($embedMovement['secciones']['ordenes_stp'])
+    && !array_key_exists('linea_bancaria_id', $embedMovement['filas'][0])
+    && $ids($run('detalle_factura', ['id'=>10], $embedAccess)['secciones']['movimientos']) === [981001],
+    'El iframe usa el motor y la cartera autorizada, sin revelar líneas bancarias ni órdenes en el detalle.');
+$embedDenied = $chat->ask(42, $embedThread, bin2hex(random_bytes(16)), '¿Se concretó la última transacción STP?', $embedAccess);
+$check(end($embedDenied['mensajes'])['contenido'] === ChatAccess::IFRAME_SCOPE_MESSAGE,
+    'El iframe explica su alcance sin pedir un folio de la orden.');
+$pdo->exec('DELETE FROM pagos WHERE id BETWEEN 981001 AND 981005');
 try {
     $queries->assertDocument('factura', 12, $embedAccess);
     throw new RuntimeException('El iframe autorizó un documento de otra cartera.');
@@ -448,7 +475,6 @@ $check($tax->taxTreatmentLabel($xml('<Retencion Impuesto="002" Base="100" Import
     'Retención del 4% en XML.');
 $check($tax->taxTreatmentLabel(['id' => 2]) === null, 'Datos fiscales insuficientes no se convierten en Sin IVA.');
 
-$pdo->exec("ALTER TABLE pagos ADD COLUMN banco VARCHAR(15) NOT NULL DEFAULT 'Banco QA'");
 $pdo->exec("INSERT INTO pagos
     (id,nombre,monto,saldo_acreditable,empresa,status,id_factura,id_factura_res,tipo_movimiento,fecha_banco,fecha_asignacion)
     VALUES (990,'101',88,0,'23','asignado',2,NULL,'Deposito','2026-01-02','2026-01-03'),

@@ -184,14 +184,10 @@
 .s14-chat-record dt { color: var(--color-muted); }
 .s14-chat-record dd { margin: 0; overflow-wrap: anywhere; }
 
-.s14-chat-embed { margin: 0; }
-.s14-chat-embed .s14-chat {
-    box-sizing: border-box;
-    position: fixed;
-    inset: 0;
-    width: 100%;
-    height: 100%;
-    margin: 0;
+.s14-chat-embed-launcher {
+    display: flex;
+    justify-content: flex-end;
+    padding: var(--s14-space-4);
 }
 .s14-chat-embed-detail {
     box-sizing: border-box;
@@ -214,11 +210,3 @@
 }
 .s14-chat-embed-detail h2 { margin: 0; font-size: 1.15rem; }
 .s14-chat-embed-detail .s14-chat-status:not(:empty) { padding: 8px 16px 0; }
-
-@media (max-width: 650px) {
-    .s14-chat-embed .s14-chat-toolbar {
-        flex-direction: column;
-        align-items: flex-start;
-    }
-    .s14-chat-embed .s14-chat-toolbar-actions { justify-content: flex-start; }
-}

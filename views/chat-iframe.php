@@ -8,7 +8,10 @@
     <link rel="stylesheet" href="<?= e(versioned_asset('assets/app.css')) ?>">
     <link rel="stylesheet" href="<?= e(versioned_asset('assets/chat.css')) ?>">
 </head>
-<body class="s14-chat-embed">
+<body>
+    <div class="s14-chat-embed-launcher">
+        <?php require __DIR__ . '/chat-launcher.php'; ?>
+    </div>
     <?php require __DIR__ . '/chat.php'; ?>
     <dialog class="s14-chat-embed-detail" aria-labelledby="s14-chat-embed-title" data-chat-embed-detail>
         <header>

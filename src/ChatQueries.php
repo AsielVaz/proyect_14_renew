@@ -50,7 +50,7 @@ final class ChatQueries
 
     public function __construct(private readonly PDO $pdo, private readonly ?SatCfdiStatus $sat = null) {}
 
-    private static function definitions(): array
+    private static function definitions(?ChatAccess $access = null): array
     {
         $common = [
             'id' => ['type' => 'integer', 'description' => 'ID interno exacto del registro'],
@@ -73,7 +73,7 @@ final class ChatQueries
         $noFolio = array_diff_key($common, ['folio' => true]);
         $id = ['id' => $common['id']];
         $uuid = ['uuid' => ['type' => 'string', 'description' => 'UUID fiscal exacto, distinto del folio y del ID interno']];
-        return [
+        $definitions = [
             'facturacion_mensual' => ['Suma el total con IVA de facturas timbradas por mes y moneda. Filtra por una cartera exacta o por un grupo. Para solo carteras activas usa solo_activas=true.', [
                 'cliente_id' => ['type'=>'integer','description'=>'ID de una cartera'],
                 'grupo_id' => ['type'=>'integer','description'=>'ID de un grupo, no cantidad de carteras'],
@@ -138,6 +138,13 @@ final class ChatQueries
                 'con_diferencia' => ['type' => 'boolean', 'description' => 'Solo para pagos-saldo. Depósitos vinculados con diferencia distinta de cero'],
             ] + $listing + $noFolio, ['reporte']],
         ];
+        if ($access?->invoicePaymentsOnly()) {
+            $definitions['consultar_pagos'][0] = 'Busca pagos vinculados a facturas de la cartera. Usa factura_id si la factura ya está identificada. Admite importe, periodo, conteo y total.';
+            $definitions['consultar_pagos'][1] = array_diff_key($definitions['consultar_pagos'][1],
+                array_flip(['vista', 'pendientes_documento', 'texto', 'tipo', 'cliente', 'cliente_id']));
+            $definitions['detalle_movimiento'][0] = 'Detalle de un pago asociado a una factura, identificado por su ID interno.';
+        }
+        return $definitions;
     }
 
     public static function isTool(string $name): bool
@@ -153,7 +160,7 @@ final class ChatQueries
     public static function tools(ChatAccess $access): array
     {
         $tools = [];
-        foreach (self::definitions() as $name => [$description, $properties, $required]) {
+        foreach (self::definitions($access) as $name => [$description, $properties, $required]) {
             if ($access->allows($name)) {
                 $tools[] = ['type' => 'function', 'function' => [
                     'name' => $name,
@@ -173,7 +180,7 @@ final class ChatQueries
         if (!$access->allows($tool)) {
             throw new ChatException('Tu cuenta no tiene permiso para esta consulta.', 403);
         }
-        [, $properties, $required] = self::definitions()[$tool];
+        [, $properties, $required] = self::definitions($access)[$tool];
         $filters = [];
         foreach ($input as $key => $value) {
             $value = is_string($value) ? trim($value) : $value;
@@ -323,10 +330,14 @@ final class ChatQueries
         $key = ChatAccess::bind($params, $id);
         $related = '';
         if ($kind === 'complemento') {
-            $invoiceScope = $access->conditions('f.razon', 'f.nombre', $params, false);
-            $related = " AND NOT EXISTS (SELECT 1 FROM facturar_rel_complementos rel
+            if ($access->invoicePaymentsOnly()) {
+                $related = ' AND ' . $this->invoiceComplementScope('d.id', $access, $params);
+            } else {
+                $invoiceScope = $access->conditions('f.razon', 'f.nombre', $params, false);
+                $related = " AND NOT EXISTS (SELECT 1 FROM facturar_rel_complementos rel
                 LEFT JOIN facturas f ON f.id = rel.id_factura
                 WHERE rel.id_complemento = d.id AND (f.id IS NULL OR ({$invoiceScope}) IS NOT TRUE))";
+            }
         }
         if ($this->fetch("SELECT d.id FROM {$table} d WHERE d.id = {$key} AND {$scope}{$related}", $params) === []) {
             throw new ChatException(self::NOT_FOUND, 404);
@@ -624,6 +635,9 @@ final class ChatQueries
     {
         $params = [];
         $scope = $access->conditions('fc.razon', 'fc.nombre', $params, false);
+        if ($access->invoicePaymentsOnly()) {
+            $scope .= ' AND ' . $this->invoiceComplementScope('fc.id', $access, $params);
+        }
         $where = $scope . self::condition($filters, [
             'id' => 'fc.id', 'empresa_id' => 'fc.razon', 'uuid' => 'UPPER(TRIM(fc.uuid))', 'folio' => ["CONCAT_WS('', fc.serie, fc.folio)", 'CAST(fc.folio AS CHAR)', "CONCAT_WS('-', fc.serie, fc.folio)"],
             'empresa' => 'e.razon', 'cliente' => 'cl.nombre', 'fecha' => 'fc.fecha_pago', 'monto' => ['fc.total_factura'],
@@ -640,6 +654,7 @@ final class ChatQueries
     {
         $params = [];
         $company = self::PAYMENT_COMPANY;
+        $invoiceOnly = $access->invoicePaymentsOnly();
         $date = ($filters['vista'] ?? null) === 'cartera' ? 'p.fecha_asignacion' : self::PAYMENT_DATE;
         $walletWithdrawal = ($filters['vista'] ?? null) === 'cartera' && ($filters['tipo'] ?? null) === 'retiro'
             && (isset($filters['cliente_id']) || isset($filters['cliente']));
@@ -693,9 +708,8 @@ final class ChatQueries
             };
         }
         $sources = '';
-        if (isset($filters['factura_id'])) {
-            $invoice = $filters['factura_id'];
-            $related = $this->invoicePaymentSources($invoice, $access, $params);
+        if (isset($filters['factura_id']) || $invoiceOnly) {
+            $related = $this->invoicePaymentSources($filters['factura_id'] ?? null, $access, $params, $complement);
             $sources = $related['with'];
             $where .= ' AND ' . $related['condition'];
         } elseif ($complement !== null) {
@@ -705,16 +719,25 @@ final class ChatQueries
                 WHERE fc.id = {$key} AND {$scope}) ";
             $where .= ' AND (' . self::complementPaymentFilter() . ')';
         }
+        if ($invoiceOnly) {
+            $where .= " AND {$bankCode} NOT IN ('STP', '99')
+                AND UPPER(COALESCE(p.tipo_movimiento, '')) NOT REGEXP '(^|[^[:alnum:]])STP([^[:alnum:]]|$)'
+                AND NOT EXISTS (SELECT 1 FROM pre_ejecuta_plantilla s WHERE s.id_pago = p.id
+                    AND s.cliente = CAST(p.nombre AS UNSIGNED))";
+        }
         $type = $walletWithdrawal
             ? "CASE {$bankCode} WHEN '99' THEN 'Traspaso de salida' WHEN 'STP' THEN 'Retiro STP' ELSE 'Retiro' END"
             : 'p.tipo_movimiento';
         $fallbackCurrency = $walletWithdrawal ? ", CASE WHEN {$bankCode} IN ('99','STP') THEN 'MXN' END" : '';
-        return $this->rows("{$sources}SELECT p.id, {$date} AS fecha, e.razon AS empresa,
-            cl.nombre AS cliente, p.monto, COALESCE(NULLIF(pb.moneda, ''), NULLIF(b.moneda, ''){$fallbackCurrency}) AS moneda,
-            p.saldo_acreditable, {$type} AS tipo_movimiento, p.status AS estado, p.id_factura = 2 AS sin_documento,
+        $movementFields = $invoiceOnly
+            ? "p.tipo_movimiento, p.status AS estado, p.fecha_banco, p.fecha_asignacion"
+            : "p.saldo_acreditable, {$type} AS tipo_movimiento, p.status AS estado, p.id_factura = 2 AS sin_documento,
             LEFT(p.descripcion, 350) AS descripcion, LEFT(p.descripcion_detallada, 350) AS descripcion_detallada,
             LEFT(p.detalle, 350) AS detalle, LEFT(ce.referencia, 130) AS referencia,
-            p.fecha_banco, p.fecha_asignacion, ce.id AS linea_bancaria_id
+            p.fecha_banco, p.fecha_asignacion, ce.id AS linea_bancaria_id";
+        return $this->rows("{$sources}SELECT p.id, {$date} AS fecha, e.razon AS empresa,
+            cl.nombre AS cliente, p.monto, COALESCE(NULLIF(pb.moneda, ''), NULLIF(b.moneda, ''){$fallbackCurrency}) AS moneda,
+            {$movementFields}
             FROM pagos p {$documentJoin}
             LEFT JOIN captura c ON c.id = p.id_captura
             LEFT JOIN bancos pb ON pb.id = CAST(COALESCE(c.nombre_corto, p.nombre_corto) AS UNSIGNED)
@@ -723,7 +746,8 @@ final class ChatQueries
                 ON ce.id = p.id_captura_edo_cta AND {$bankScope}
             LEFT JOIN empresas e ON e.id = {$company}
             LEFT JOIN clientes cl ON cl.id = CAST(p.nombre AS UNSIGNED)
-            WHERE {$where}", 'fecha DESC, id DESC', $params, $filters, 'movimiento', ['monto', 'saldo_acreditable']);
+            WHERE {$where}", 'fecha DESC, id DESC', $params, $filters, 'movimiento',
+            $invoiceOnly ? ['monto'] : ['monto', 'saldo_acreditable']);
     }
 
     private function transfers(array $filters, ChatAccess $access): array
@@ -1020,19 +1044,35 @@ final class ChatQueries
         return $access->conditions($company, 'CAST(p.nombre AS UNSIGNED)', $params, $allowUnknownCompany);
     }
 
-    private function invoicePaymentSources(int $id, ChatAccess $access, array &$params): array
+    private function invoiceComplementScope(string $complementId, ChatAccess $access, array &$params): string
+    {
+        $scope = $access->conditions('cf.razon', 'cf.nombre', $params, false);
+        return "EXISTS (SELECT 1 FROM facturar_rel_complementos r WHERE r.id_complemento = {$complementId})
+            AND NOT EXISTS (SELECT 1 FROM facturar_rel_complementos r LEFT JOIN facturas cf ON cf.id = r.id_factura
+                WHERE r.id_complemento = {$complementId} AND ({$scope}) IS NOT TRUE)";
+    }
+
+    private function invoicePaymentSources(?int $id, ChatAccess $access, array &$params, ?int $complement = null): array
     {
         $invoiceScope = $access->conditions('f.razon', 'f.nombre', $params, false);
-        $invoice = ChatAccess::bind($params, $id);
+        if ($id !== null) {
+            $invoiceScope .= ' AND f.id = ' . ChatAccess::bind($params, $id);
+        }
         $complementScope = $access->conditions('fc.razon', 'fc.nombre', $params, false);
+        if ($access->invoicePaymentsOnly()) {
+            $complementScope .= ' AND ' . $this->invoiceComplementScope('fc.id', $access, $params);
+        }
+        if ($complement !== null) {
+            $complementScope .= ' AND fc.id = ' . ChatAccess::bind($params, $complement);
+        }
         $source = "WITH chat_factura AS (
-            SELECT f.id, f.id_pago FROM facturas f WHERE f.id = {$invoice} AND {$invoiceScope}
+            SELECT f.id, f.id_pago FROM facturas f WHERE {$invoiceScope}
         ), chat_complementos AS (
             SELECT DISTINCT fc.id, fc.id_pago FROM chat_factura f
             JOIN facturar_rel_complementos rel ON rel.id_factura = f.id
             JOIN facturas_complementos fc ON fc.id = rel.id_complemento WHERE {$complementScope}
         ) ";
-        $condition = 'EXISTS (SELECT 1 FROM chat_factura) AND (
+        $condition = $complement !== null ? '(' . self::complementPaymentFilter() . ')' : 'EXISTS (SELECT 1 FROM chat_factura) AND (
             (p.id_factura <> 2 AND p.id_factura IN (SELECT id FROM chat_factura))
             OR p.id IN (SELECT id_pago FROM chat_factura)
             OR p.id IN (SELECT rp.id_pago FROM relacion_factura_pago rp JOIN chat_factura f ON f.id = rp.id_factura)
@@ -1246,6 +1286,9 @@ final class ChatQueries
         $params = [];
         $invoice = $access->conditions('f.razon', 'f.nombre', $params, false);
         $complement = $access->conditions('fc.razon', 'fc.nombre', $params, false);
+        if ($access->invoicePaymentsOnly()) {
+            $complement .= ' AND ' . $this->invoiceComplementScope('fc.id', $access, $params);
+        }
         $key = ChatAccess::bind($params, $id);
         $from = $byInvoice ? 'f' : 'fc';
         $record = $byInvoice ? 'fc' : 'f';
@@ -1271,8 +1314,10 @@ final class ChatQueries
         $result['secciones'] = [
             'facturas' => $this->paymentDocuments($id, true, $access),
             'complementos' => $this->paymentDocuments($id, false, $access),
-            'ordenes_stp' => $this->stp(['pago_id' => $id], $access),
         ];
+        if ($access->allows('consultar_stp')) {
+            $result['secciones']['ordenes_stp'] = $this->stp(['pago_id' => $id], $access);
+        }
         if ($access->allows('consultar_banco')) {
             $result['secciones']['lineas_bancarias'] = $this->bank(['pago_id' => $id], $access);
         }
@@ -1291,6 +1336,9 @@ final class ChatQueries
         $paymentScope = $this->paymentScope($access, $params);
         $key = ChatAccess::bind($params, $id);
         $complementScope = $access->conditions('fc.razon', 'fc.nombre', $params, false);
+        if ($access->invoicePaymentsOnly()) {
+            $complementScope .= ' AND ' . $this->invoiceComplementScope('fc.id', $access, $params);
+        }
         $documentScope = $invoice ? $access->conditions('f.razon', 'f.nombre', $params, false) : '1=1';
         $related = $invoice ? 'chat_facturas' : 'chat_complementos';
         $invoiceSources = $invoice ? ', chat_facturas AS (

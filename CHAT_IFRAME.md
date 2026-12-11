@@ -2,7 +2,7 @@
 
 La URL del iframe es `<APP_URL>/?chat_iframe=1&origin=<origen del portal>`. En Laragon la base es `http://localhost/proyec_14/proyect_14/?chat_iframe=1`. Si el portal comparte el origen de Sistema 14, puede omitir `origin`. El chat integrado en el panel conserva su propia entrada y sesión.
 
-El iframe usa el motor de consultas de Sistema 14, DeepSeek Flash y la variable `DEEPSEEK_API_KEY` del servidor de Sistema 14. El portal anfitrión solicita acceso con una API key compartida. El historial se guarda en las tablas `s14_chat_conversaciones`, `s14_chat_mensajes` y `s14_chat_consultas`, separado por origen del portal, usuario y cartera. El iframe habilita búsquedas, conteos, importes, saldo de cartera, STP, complementos y verificación del SAT según el alcance del cliente.
+El iframe usa el motor de consultas de Sistema 14, DeepSeek Flash y la variable `DEEPSEEK_API_KEY` del servidor de Sistema 14. El portal anfitrión solicita acceso con una API key compartida. El historial se guarda en las tablas `s14_chat_conversaciones`, `s14_chat_mensajes` y `s14_chat_consultas`, separado por origen del portal, usuario y cartera. El cliente puede consultar, contar y sumar sus facturas y sus pagos asociados, incluidos los complementos vinculados y el estado fiscal en el SAT.
 
 ## Configuración
 
@@ -48,7 +48,7 @@ header('Content-Type: application/json; charset=UTF-8');
 echo json_encode(['ticket' => $data['ticket']], JSON_THROW_ON_ERROR);
 ```
 
-Sistema 14 emite el ticket por cinco minutos. El navegador lo pasa al iframe mediante `postMessage` con un origen explícito y el iframe lo conserva en memoria. Evita poner el ticket en la URL, almacenamiento local o logs. El iframe solo recibe mensajes de la ventana padre del origen indicado en su URL. El servidor comprueba la firma, el vencimiento, el rol `cliente` y la cartera asignada en cada consulta. Los catálogos, reportes administrativos, saldos bancarios y líneas de estado de cuenta quedan fuera del alcance del iframe.
+Sistema 14 emite el ticket por cinco minutos. El navegador lo pasa al iframe mediante `postMessage` con un origen explícito y el iframe lo conserva en memoria. Evita poner el ticket en la URL, almacenamiento local o logs. El iframe solo recibe mensajes de la ventana padre del origen indicado en su URL. El servidor comprueba la firma, el vencimiento, el rol `cliente` y la cartera asignada en cada consulta. Las órdenes y los pagos STP, los traspasos, los movimientos sin factura, los saldos de cartera y los reportes internos quedan fuera del alcance. Los hilos creados antes de aplicar esta restricción permanecen fuera del historial del iframe para evitar que vuelvan a mostrar información anterior.
 
 ## Integración en la página
 

@@ -1,6 +1,6 @@
 <dialog class="s14-chat" id="s14-chat" aria-labelledby="s14-chat-title" data-chat
     <?php if (!empty($chatEmbedOrigins)): ?>
-        open data-chat-embed="<?= e(json_encode($chatEmbedOrigins, JSON_THROW_ON_ERROR)) ?>"
+        data-chat-embed="<?= e(json_encode($chatEmbedOrigins, JSON_THROW_ON_ERROR)) ?>"
     <?php else: ?>
         data-csrf="<?= e(csrf_token()) ?>"
     <?php endif; ?>>
@@ -11,10 +11,10 @@
             </span>
             <div>
                 <h2 id="s14-chat-title">Asistente de consultas</h2>
-                <p data-chat-scope>Facturas y movimientos · Solo lectura</p>
+                <p data-chat-scope><?= !empty($chatEmbedOrigins) ? 'Facturas y pagos asociados' : 'Facturas y movimientos' ?> · Solo lectura</p>
             </div>
         </div>
-        <button type="button" class="button s14-chat-dismiss" data-chat-dismiss aria-label="Cerrar asistente"<?= !empty($chatEmbedOrigins) ? ' hidden' : '' ?>>×</button>
+        <button type="button" class="button s14-chat-dismiss" data-chat-dismiss aria-label="Cerrar asistente">×</button>
     </header>
     <div class="s14-chat-layout">
         <details class="s14-chat-history" open data-chat-history>
@@ -39,8 +39,10 @@
                     <h3>¿Qué quieres consultar?</h3>
                     <div class="s14-chat-suggestions">
                         <button type="button" class="button" data-chat-suggestion="Buscar una factura por folio">Buscar factura</button>
-                        <button type="button" class="button" data-chat-suggestion="Muéstrame los pagos de esta semana">Pagos de la semana</button>
-                        <button type="button" class="button" data-chat-suggestion="Consultar una orden STP por folio">Estado de una orden STP</button>
+                        <button type="button" class="button" data-chat-suggestion="Muéstrame los pagos de esta semana"><?= !empty($chatEmbedOrigins) ? 'Pagos asociados de la semana' : 'Pagos de la semana' ?></button>
+                        <?php if (empty($chatEmbedOrigins)): ?>
+                            <button type="button" class="button" data-chat-suggestion="Consultar una orden STP por folio">Estado de una orden STP</button>
+                        <?php endif; ?>
                         <button type="button" class="button" data-chat-suggestion="Resume el reporte Conta 14 de este mes" data-chat-report hidden>Reporte Conta 14</button>
                     </div>
                 </div>

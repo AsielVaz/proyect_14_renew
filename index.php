@@ -1505,10 +1505,7 @@ $passkeys = $securityModule ? passkey_repository()->publicCredentialsForUser(cur
             <?php if ($securityModule): ?><p class="topbar-description">Administra los dispositivos que pueden autenticar tu cuenta sin contraseña.</p><?php endif; ?>
         </div>
         <div class="topbar-actions">
-            <?php if ($clientPortal === null): ?><button type="button" class="button" data-chat-open aria-haspopup="dialog" aria-controls="s14-chat">
-                <img class="s14-chat-launcher-logo" src="<?= e(versioned_asset('assets/chat-assistant.svg')) ?>" width="24" height="24" alt="">
-                Asistente
-            </button><?php endif; ?>
+            <?php if ($clientPortal === null) require __DIR__ . '/views/chat-launcher.php'; ?>
             <button type="button" class="global-search-trigger" data-global-search-open aria-haspopup="dialog" aria-controls="global-search-dialog">
                 <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6"/><path d="m16 16 4 4"/></svg>
                 <span>Buscar</span><kbd>Ctrl K</kbd>

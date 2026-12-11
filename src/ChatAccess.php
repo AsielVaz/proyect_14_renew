@@ -8,6 +8,7 @@ use PDO;
 
 final class ChatAccess
 {
+    public const IFRAME_SCOPE_MESSAGE = 'En este asistente puedes consultar las facturas de tu cartera y sus pagos asociados.';
     private const STAFF = ['administrador', 'administrador_b', 'supercapturista', 'capturista', 'archivo'];
     private const CAPTURE_ROLES = ['supercapturista', 'capturista'];
     private const REPORT_ROLES = ['administrador', 'administrador_b'];
@@ -75,10 +76,15 @@ final class ChatAccess
         return $this->client;
     }
 
+    public function invoicePaymentsOnly(): bool
+    {
+        return $this->embedOrigin !== null;
+    }
+
     public function signature(): string
     {
         if ($this->embedOrigin !== null) {
-            return hash('sha256', json_encode(['chat_iframe_v1', $this->embedOrigin, $this->operator, $this->client], JSON_THROW_ON_ERROR));
+            return hash('sha256', json_encode(['chat_iframe_v2', $this->embedOrigin, $this->operator, $this->client], JSON_THROW_ON_ERROR));
         }
         return $this->signatureForScope([], true);
     }
@@ -115,11 +121,17 @@ final class ChatAccess
 
     public function allows(string $tool): bool
     {
+        if ($this->invoicePaymentsOnly()) {
+            return in_array($tool, [
+                'buscar_facturas', 'facturacion_mensual', 'detalle_factura', 'consultar_estatus_sat',
+                'buscar_complementos', 'detalle_complemento', 'pendientes_ppd', 'consultar_pagos', 'detalle_movimiento',
+            ], true);
+        }
         $movements = Movements::allowedFor($this->role);
         return match ($tool) {
             'buscar_facturas', 'facturacion_mensual', 'detalle_factura', 'consultar_estatus_sat', 'buscar_complementos', 'detalle_complemento', 'pendientes_ppd' => true,
             'consultar_pagos', 'detalle_movimiento' => isset($movements['totales']),
-            'consultar_banco' => $this->embedOrigin === null && isset($movements['totales']),
+            'consultar_banco' => isset($movements['totales']),
             'consultar_stp' => isset($movements['stp']),
             'consultar_saldos_carteras' => !in_array($this->role, self::CAPTURE_ROLES, true),
             'consultar_catalogos' => Catalogs::isAllowed($this->role),

@@ -22,10 +22,13 @@
     const mobile = window.matchMedia('(max-width: 650px)');
     const embedOrigins = JSON.parse(dialog.dataset.chatEmbed || '[]');
     const embedded = embedOrigins.length > 0;
+    const readOnlyScope = embedded ? 'Facturas y pagos asociados · Solo lectura' : 'Facturas y movimientos · Solo lectura';
     const recordDialog = document.querySelector('[data-chat-embed-detail]');
     const recordBody = recordDialog?.querySelector('[data-chat-embed-body]');
     const recordStatus = recordDialog?.querySelector('[data-chat-embed-status]');
-    const recordLink = /\?(?:chat_registro=(?:factura|complemento|movimiento|banco|stp|traspaso)|document=(?:invoice|complement)_(?:pdf|xml))&id=[1-9][0-9]{0,9}/;
+    const recordKinds = embedded ? 'factura|complemento|movimiento' : 'factura|complemento|movimiento|banco|stp|traspaso';
+    const recordLink = new RegExp('\\?(?:chat_registro=(?:' + recordKinds
+        + ')|document=(?:invoice|complement)_(?:pdf|xml))&id=[1-9][0-9]{0,9}');
 
     let active = null;
     let closed = false;
@@ -100,7 +103,7 @@
                 threads.replaceChildren();
                 moreThreads.hidden = true;
                 find('report').hidden = true;
-                find('scope').textContent = 'Facturas y movimientos · Solo lectura';
+                find('scope').textContent = readOnlyScope;
                 hydrated = false;
                 retry = null;
                 if (embedded && !freshViewPending) {
@@ -138,25 +141,28 @@
     }
 
     function createRecordLink(target) {
-        const label = target.includes('_pdf') ? 'Abrir PDF' : target.includes('_xml') ? 'Abrir XML' : 'Ver registro';
-        if (embedded) {
-            const button = document.createElement('button');
-            button.type = 'button';
-            button.className = 'button compact';
-            button.textContent = label;
-            button.addEventListener('click', () => work(() => openEmbedRecord(target), 'Cargando registro…'));
-            return button;
-        }
         const link = document.createElement('a');
-        link.href = target;
-        link.textContent = label;
-        link.target = '_blank';
-        link.rel = 'noopener noreferrer';
+        link.textContent = target.includes('_pdf') ? 'Abrir PDF' : target.includes('_xml') ? 'Abrir XML' : 'Ver registro';
+        if (embedded) {
+            const query = new URLSearchParams(target);
+            const documentKind = query.get('document');
+            link.href = '?' + new URLSearchParams({
+                chat_iframe: '1', chat_api: documentKind ? 'document' : 'record',
+                id: query.get('id'), kind: documentKind || query.get('chat_registro'),
+            });
+            link.addEventListener('click', (event) => {
+                event.preventDefault();
+                work(() => openEmbedRecord(query), 'Cargando registro…');
+            });
+        } else {
+            link.href = target;
+            link.target = '_blank';
+            link.rel = 'noopener noreferrer';
+        }
         return link;
     }
 
-    async function openEmbedRecord(target) {
-        const query = new URLSearchParams(target);
+    async function openEmbedRecord(query) {
         const id = query.get('id');
         const documentKind = query.get('document');
         if (documentKind) {
@@ -173,7 +179,7 @@
         const data = await api('record', { id, kind: query.get('chat_registro') });
         if (freshViewPending) return;
         const sections = { conceptos: 'Conceptos', facturas: 'Facturas relacionadas', complementos: 'Complementos relacionados',
-            movimientos: 'Movimientos relacionados', ordenes_stp: 'Órdenes STP' };
+            movimientos: 'Movimientos relacionados' };
         recordBody.replaceChildren();
         appendRecordRows(data.filas, false);
         for (const [name, section] of Object.entries(data.secciones || {})) {
@@ -279,7 +285,7 @@
         find('report').hidden = !data.reportes;
         find('scope').textContent = data.reportes
             ? 'Facturas, movimientos y reportes · Solo lectura'
-            : 'Facturas y movimientos · Solo lectura';
+            : readOnlyScope;
     }
 
     function focusInput() {
@@ -301,8 +307,12 @@
         clearDraft();
         notice(busy ? 'Cargando conversaciones…' : '', false, busy);
         syncControls();
-        if (!embedded) dialog.showModal();
+        if (!dialog.open) dialog.showModal();
         if (mobile.matches) history.open = false;
+        if (embedded && !authorization) {
+            notice('Esperando la autorización del portal…');
+            return;
+        }
         if (busy) {
             freshViewPending = true;
         } else {
@@ -312,8 +322,7 @@
 
     if (embedded) {
         recordDialog.querySelector('[data-chat-embed-close]').addEventListener('click', () => recordDialog.close());
-        notice('Esperando la autorización del portal…');
-        syncControls();
+        showFreshView();
         window.addEventListener('message', (event) => {
             if (window.parent === window || event.source !== window.parent || !embedOrigins.includes(event.origin)
                 || event.data?.type !== 's14:chat:authorize' || typeof event.data.ticket !== 'string'
@@ -324,13 +333,12 @@
             recordDialog.close();
             recordBody.replaceChildren();
             confirmation.close();
-            showFreshView();
+            if (dialog.open) showFreshView();
         });
         for (const origin of embedOrigins) window.parent.postMessage({ type: 's14:chat:ready' }, origin);
-    } else {
-        open.addEventListener('click', showFreshView);
     }
 
+    open.addEventListener('click', showFreshView);
     find('dismiss').addEventListener('click', () => dialog.close());
     find('new').addEventListener('click', () => {
         if (busy) return;
