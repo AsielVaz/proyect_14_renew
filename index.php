@@ -262,7 +262,7 @@ $movements = $clientPortal === null
     ? Movements::allowedFor((string) (current_user()['type'] ?? ''))
     : App\ClientPortalAccess::movementModules();
 $reports = Reports::all();
-$devReportKeys = ['log-general', 'correos-factura', 'correos-contexto'];
+$devReportKeys = ['correos-factura', 'correos-contexto'];
 $statistics = Statistics::all();
 $key = (string) ($_GET['catalog'] ?? '');
 if ($key !== '' && !$canAccessCatalogs) {
@@ -1464,7 +1464,7 @@ $passkeys = $securityModule ? passkey_repository()->publicCredentialsForUser(cur
                 <a class="<?= $movementKey === 'stp' ? 'active' : '' ?>" href="?movement=stp"><span></span>Movimientos STP</a>
                 <?php if (BankingEditorService::isAllowed((string) (current_user()['type'] ?? ''))): ?><a class="<?= $bankingModule ? 'active' : '' ?>" href="?banking=editor"><span></span>Editor del banking</a><?php endif; ?>
                 <?php foreach ($reports as $navKey => $item): ?>
-                    <?php if (in_array($navKey, ['disparador', 'facturas-canceladas'], true) || in_array($navKey, $devReportKeys, true)) continue; ?>
+                    <?php if (in_array($navKey, ['disparador', 'facturas-canceladas', 'log-general'], true) || in_array($navKey, $devReportKeys, true)) continue; ?>
                     <a class="<?= $reportKey === $navKey ? 'active' : '' ?>" href="?report=<?= e($navKey) ?>">
                         <span></span><?= e($item['label']) ?>
                     </a>
