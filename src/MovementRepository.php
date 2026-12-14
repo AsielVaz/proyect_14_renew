@@ -408,6 +408,9 @@ final class MovementRepository
 
         return $this->transaction(function () use ($paymentId, $operatorId): array {
             self::assertAdministrator($this->pdo, $operatorId);
+            if (!Movements::allowsNoDocumentOperator($operatorId)) {
+                throw new RuntimeException('Tu usuario no está autorizado para marcar movimientos sin documento.');
+            }
             $payment = $this->paymentForUpdate($paymentId);
             if (in_array($payment['nombre'] ?? null, [null, '', '0', 0], true)
                 || mb_strtolower(trim((string) ($payment['status'] ?? '')), 'UTF-8') !== 'asignado') {

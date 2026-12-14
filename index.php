@@ -2379,6 +2379,8 @@ $passkeys = $securityModule ? passkey_repository()->publicCredentialsForUser(cur
             trim((string) (current_user()['type'] ?? '')),
             'UTF-8'
         ) === 'administrador';
+        $canMarkWithoutDocument = $movementKey === 'asignados' && $isMovementAdministrator
+            && Movements::allowsNoDocumentOperator(current_operator_id());
         $hasMovementContextActions = in_array($movementKey, ['asignados', 'cartera'], true);
         $movementResult = ($isTransferForm || $isDocumentAssignment) ? null : movement_repository()->page(
             $movementKey,
@@ -2643,9 +2645,8 @@ $passkeys = $securityModule ? passkey_repository()->publicCredentialsForUser(cur
                             && (int) ($row['company_id'] ?? 0) > 0
                             && !$hasStoredMovementDocument
                             && $matchedMovementInvoiceId <= 0;
-                        $canMarkMovementWithoutDocument = $movementKey === 'asignados'
+                        $canMarkMovementWithoutDocument = $canMarkWithoutDocument
                             && !$movementNeedsNoDocument
-                            && $isMovementAdministrator
                             && !$isWithdrawalMovement
                             && (string) ($row['status'] ?? '') === 'asignado'
                             && !$hasStoredMovementDocument

@@ -140,6 +140,12 @@ final class Movements
         return $unique;
     }
 
+    public static function allowsNoDocumentOperator(int $operatorId): bool
+    {
+        $allowed = json_decode(\env_value('MOVEMENT_WITHOUT_DOCUMENT_USER_IDS', '[]'));
+        return $operatorId > 0 && is_array($allowed) && in_array($operatorId, $allowed, true);
+    }
+
     public static function invoiceDocumentId(mixed $value): int
     {
         $id = (int) $value;
