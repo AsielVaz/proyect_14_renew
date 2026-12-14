@@ -145,7 +145,7 @@ final class CatalogRepository
 
         if ($id === null) {
             foreach (($catalog['defaults'] ?? []) as $name => $value) {
-                if (!is_array($value)) {
+                if (!is_array($value) && !isset($values[$name])) {
                     $values[$name] = $value;
                 }
             }

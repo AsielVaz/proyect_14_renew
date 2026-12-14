@@ -8,46 +8,48 @@ use App\CatalogRepository;
 use App\Catalogs;
 
 $pdo = db();
-$pdo->exec('CREATE TEMPORARY TABLE log_general (id_usuario INT, modulo VARCHAR(100), accion VARCHAR(512)) ENGINE=InnoDB');
-$clientId = (int) $pdo->query('SELECT id FROM clientes ORDER BY id LIMIT 1')->fetchColumn();
-if ($clientId <= 0) {
-    throw new RuntimeException('No hay clientes disponibles para comprobar info_3.');
+foreach (['clientes', 'log_general'] as $table) {
+    $definition = $pdo->query("SHOW CREATE TABLE {$table}")->fetch(PDO::FETCH_NUM)[1];
+    $pdo->exec(str_replace('CREATE TABLE ', 'CREATE TEMPORARY TABLE ', $definition));
 }
 
-$field = Catalogs::get('carteras')['fields']['notificacion_movimientos'] ?? null;
-if (!is_array($field)) {
+$catalog = Catalogs::get('carteras');
+if (!isset($catalog['fields']['notificacion_movimientos'])) {
     throw new RuntimeException('No se configuró el selector de notificación.');
 }
 
-$catalog = [
-    'table' => 'clientes',
-    'fields' => ['notificacion_movimientos' => $field],
-];
 $repository = new CatalogRepository($pdo);
-
-$pdo->beginTransaction();
-try {
-    foreach (['no', 'movimiento', 'fin_dia'] as $value) {
-        $repository->save($catalog, ['notificacion_movimientos' => $value], $clientId, 42);
-        $query = $pdo->prepare('SELECT info_3 FROM clientes WHERE id = :id');
-        $query->execute(['id' => $clientId]);
-        if ((string) $query->fetchColumn() !== $value) {
-            throw new RuntimeException('No se guardó correctamente el valor ' . $value . ' en info_3.');
-        }
+$input = ['nombre' => 'Cartera de prueba', 'activo' => '1', 'correo' => 'saldos@example.test',
+    'correo2' => 'facturas@example.test', 'porcentajeCom' => '2.25', 'fact_auto' => 'si'];
+foreach (['no', 'movimiento', 'fin_dia'] as $value) {
+    $clientId = $repository->save($catalog, $input + ['notificacion_movimientos' => $value], null, 42);
+    $client = $repository->find($catalog, $clientId);
+    if ($clientId <= 0 || $client['info_3'] !== $value || (int) $client['activo'] !== 1
+        || $client['correo'] !== $input['correo'] || $client['correo2'] !== $input['correo2']
+        || (float) $client['comision'] !== 2.25 || $client['facturacion_automatica'] !== 'Si') {
+        throw new RuntimeException('El alta no guardó correctamente la cartera con la opción ' . $value . '.');
     }
-
-    try {
-        $repository->save($catalog, ['notificacion_movimientos' => 'valor_invalido'], $clientId, 42);
-        throw new RuntimeException('El catálogo permitió un valor de notificación no autorizado.');
-    } catch (RuntimeException $exception) {
-        if (!str_contains($exception->getMessage(), 'Selecciona un valor válido')) {
-            throw $exception;
-        }
-    }
-
-    echo "OK: las tres opciones se guardan en clientes.info_3 y los valores inválidos se rechazan.\n";
-} finally {
-    if ($pdo->inTransaction()) {
-        $pdo->rollBack();
+    $audit = $pdo->prepare('SELECT COUNT(*) FROM log_general WHERE id_usuario = 42 AND modulo = :modulo AND accion = :accion');
+    $audit->execute(['modulo' => 'Catálogos / Carteras / clientes', 'accion' => 'Creó el registro #' . $clientId . '.']);
+    if ((int) $audit->fetchColumn() !== 1) {
+        throw new RuntimeException('El alta no se registró en el Log General.');
     }
 }
+
+$repository->save($catalog, $input + ['notificacion_movimientos' => 'movimiento'], $clientId, 42);
+if ($repository->find($catalog, $clientId)['info_3'] !== 'movimiento') {
+    throw new RuntimeException('La edición no guardó la opción de notificación.');
+}
+try {
+    $repository->save($catalog, $input + ['notificacion_movimientos' => 'valor_invalido'], null, 42);
+    throw new RuntimeException('El catálogo permitió un valor de notificación no autorizado.');
+} catch (RuntimeException $exception) {
+    if (!str_contains($exception->getMessage(), 'Selecciona un valor válido')) {
+        throw $exception;
+    }
+}
+if ((int) $pdo->query('SELECT COUNT(*) FROM clientes')->fetchColumn() !== 3) {
+    throw new RuntimeException('El intento inválido modificó los registros.');
+}
+
+echo "OK: alta de carteras, opciones de notificación, edición y Log General verificados.\n";
