@@ -111,7 +111,12 @@ final class CatalogRepository
                 continue;
             }
 
-            if ($type === 'checkbox') {
+            if ($catalog['table'] === 'usuarios' && $column === 'password') {
+                $value = $input[$name] ?? '';
+                if (!is_string($value)) {
+                    throw new RuntimeException('La contraseña no es válida.');
+                }
+            } elseif ($type === 'checkbox') {
                 $value = isset($input[$name]) ? (string) ($field['checkedValue'] ?? '1') : (string) ($field['uncheckedValue'] ?? '0');
             } else {
                 $value = isset($input[$name]) && is_scalar($input[$name]) ? trim((string) $input[$name]) : '';
@@ -155,6 +160,9 @@ final class CatalogRepository
             throw new RuntimeException('No hay datos para guardar.');
         }
 
+        if ($catalog['table'] === 'usuarios' && (array_key_exists('email', $values) || isset($values['password']))) {
+            $this->prepareUserPassword($values, $id);
+        }
         $table = $this->identifier($catalog['table']);
         if ($id !== null) {
             $assignments = [];
@@ -193,6 +201,36 @@ final class CatalogRepository
         );
         $query->execute($params);
         return [(int) $this->pdo->lastInsertId(), true];
+    }
+
+    private function prepareUserPassword(array &$values, ?int $id): void
+    {
+        $current = [];
+        if ($id !== null) {
+            $query = $this->pdo->prepare('SELECT email, password FROM usuarios WHERE id = :id FOR UPDATE');
+            $query->execute(['id' => $id]);
+            $current = $query->fetch();
+            if (!$current) {
+                throw new RuntimeException('El usuario ya no existe.');
+            }
+        }
+
+        $oldEmail = (string) ($current['email'] ?? '');
+        $email = array_key_exists('email', $values) ? (string) $values['email'] : $oldEmail;
+        $plainPassword = $values['password'] ?? '';
+        if ($plainPassword === '') {
+            if ($email !== $oldEmail && preg_match('/^[a-f0-9]{40}$/iD', (string) ($current['password'] ?? ''))) {
+                throw new RuntimeException('Al cambiar el correo, captura una contraseña para conservar el acceso en ambos sistemas.');
+            }
+            return;
+        }
+        if (strlen($plainPassword) > 4096 || trim($plainPassword) === '') {
+            throw new RuntimeException('Captura una contraseña válida de hasta 4096 bytes.');
+        }
+        if (!filter_var($email, FILTER_VALIDATE_EMAIL)) {
+            throw new RuntimeException('Captura un correo válido para guardar la contraseña.');
+        }
+        $values['password'] = AuthService::legacyPasswordHash($email, $plainPassword);
     }
 
     /**

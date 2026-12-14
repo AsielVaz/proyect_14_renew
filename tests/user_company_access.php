@@ -5,6 +5,8 @@ declare(strict_types=1);
 require dirname(__DIR__) . '/src/bootstrap.php';
 
 use App\CatalogRepository;
+use App\AuthService;
+use App\Catalogs;
 
 $pdo = db();
 $assert = static function (bool $condition, string $message): void {
@@ -19,7 +21,9 @@ try {
     $pdo->exec('CREATE TEMPORARY TABLE bancos (id INT AUTO_INCREMENT PRIMARY KEY, nombre_corto VARCHAR(60)) ENGINE=InnoDB');
     $pdo->exec('CREATE TEMPORARY TABLE usuarios (
         id INT NOT NULL AUTO_INCREMENT PRIMARY KEY,
-        nombre VARCHAR(100) NULL
+        nombre VARCHAR(100) NULL,
+        email VARCHAR(100) NULL,
+        password VARCHAR(250) NULL
     )');
     $pdo->exec('CREATE TEMPORARY TABLE empresas (
         id INT NOT NULL PRIMARY KEY,
@@ -111,6 +115,45 @@ try {
         'La edición debe mostrar la pestaña y el selector de tipo por empresa.');
     $assert(is_string($script) && str_contains($script, "[data-user-tab]")
         && str_contains($script, "[data-user-company-search]"), 'La interfaz debe controlar pestañas y búsqueda de empresas.');
+
+    $credentialCatalog = $catalog;
+    $userFields = Catalogs::get('usuarios')['fields'];
+    $credentialCatalog['fields'] += array_intersect_key($userFields, ['email' => true, 'password' => true]);
+    $auth = new AuthService($pdo);
+    $email = 'Cuenta@example.test';
+    $password = ' Espacios de prueba ';
+    $repository->saveUserWithCompanies($credentialCatalog, [
+        'nombre' => 'Usuario actualizado', 'email' => $email, 'password' => $password,
+    ], $userId, [], [], 100);
+    $user = $repository->find($credentialCatalog, $userId);
+    $expectedHash = sha1(md5(sha1($email . $password)));
+    $assert($user['password'] === $expectedHash && $auth->verifyPassword($user, $password)
+        && !$auth->verifyPassword($user, trim($password)), 'El guardado debe conservar el formato antiguo y los caracteres de la contraseña.');
+
+    $repository->saveUserWithCompanies($credentialCatalog, [
+        'nombre' => 'Usuario actualizado', 'email' => $email, 'password' => '',
+    ], $userId, [], [], 100);
+    $assert($repository->find($credentialCatalog, $userId)['password'] === $expectedHash,
+        'Dejar la contraseña vacía debe conservar el hash existente.');
+
+    $newEmail = 'Nueva@example.test';
+    try {
+        $repository->saveUserWithCompanies($credentialCatalog, [
+            'nombre' => 'Usuario actualizado', 'email' => $newEmail,
+        ], $userId, [], [], 100);
+        throw new RuntimeException('Se cambió el correo sin recalcular el hash antiguo.');
+    } catch (RuntimeException $exception) {
+        $assert(str_contains($exception->getMessage(), 'Al cambiar el correo'), 'El cambio de correo requiere una contraseña compatible.');
+    }
+    $assert($repository->find($credentialCatalog, $userId)['email'] === $email, 'El correo no debe cambiar si la operación se rechaza.');
+    $repository->saveUserWithCompanies($credentialCatalog, [
+        'nombre' => 'Usuario actualizado', 'email' => $newEmail, 'password' => $password,
+    ], $userId, [], [], 100);
+    $user = $repository->find($credentialCatalog, $userId);
+    $assert($user['email'] === $newEmail && $user['password'] === sha1(md5(sha1($newEmail . $password)))
+        && $auth->verifyPassword($user, $password), 'El hash debe usar el correo guardado en la misma operación.');
+    $assert($pdo->query("SELECT COUNT(*) FROM log_general WHERE accion LIKE '%Espacios de prueba%'")->fetchColumn() === 0,
+        'La contraseña no debe quedar en el Log General.');
 } finally {
     $pdo->exec('DROP TEMPORARY TABLE IF EXISTS log_general, bancos');
     $pdo->exec('DROP TEMPORARY TABLE IF EXISTS cliente_empresa');

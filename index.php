@@ -1196,6 +1196,9 @@ try {
         exit;
     }
     flash('error', $exception->getMessage());
+    if ($catalog && $key === 'usuarios' && ($postAction ?? '') === 'save') {
+        redirect('?' . http_build_query(['catalog' => 'usuarios', 'action' => 'form', 'id' => $id]));
+    }
     if ($invoiceReconciliationDay !== null && ($postAction ?? '') === 'invoice_create') {
         redirect('?' . http_build_query([
             'invoice' => 'create',
@@ -3206,7 +3209,7 @@ $passkeys = $securityModule ? passkey_repository()->publicCredentialsForUser(cur
             }
             $catalogFormClass = $isUserEditor ? 'user-editor-form' : 'catalog-editor-form';
             ?>
-            <form method="post" class="<?= e($catalogFormClass) ?>" enctype="multipart/form-data"<?= $isUserEditor ? ' data-user-editor' : '' ?>>
+            <form method="post" class="<?= e($catalogFormClass) ?>" enctype="multipart/form-data"<?= $isUserEditor ? ' data-user-editor' : '' ?><?= $key === 'carteras' ? ' data-wallet-validation' : '' ?>>
                 <input type="hidden" name="csrf_token" value="<?= e(csrf_token()) ?>">
                 <input type="hidden" name="action" value="save">
                 <input type="hidden" name="id" value="<?= e($record['id'] ?? '') ?>">
@@ -3277,6 +3280,7 @@ $passkeys = $securityModule ? passkey_repository()->publicCredentialsForUser(cur
                                 <?= isset($field['min']) && $field['min'] !== null ? 'min="' . e($field['min']) . '"' : '' ?>
                                 <?= isset($field['max']) && $field['max'] !== null ? 'max="' . e($field['max']) . '"' : '' ?>
                                 <?= isset($field['inputMode']) ? 'inputmode="' . e($field['inputMode']) . '"' : '' ?>
+                                <?= isset($field['autocomplete']) ? 'autocomplete="' . e($field['autocomplete']) . '"' : '' ?>
                                 <?= ($field['writeOnly'] ?? false) && $record ? 'placeholder="Dejar vacío para conservar"' : '' ?>>
                         <?php endif; ?>
                     </label>
@@ -6081,6 +6085,7 @@ $passkeys = $securityModule ? passkey_repository()->publicCredentialsForUser(cur
 <script src="assets/apexcharts.js"></script>
 <script src="assets/statistics.js"></script>
 <?php if ($catalog && $key === 'usuarios' && $action === 'form'): ?><script src="<?= e(versioned_asset('assets/user-editor.js')) ?>"></script><?php endif; ?>
+<?php if ($catalog && $key === 'carteras' && $action === 'form'): ?><script src="<?= e(versioned_asset('assets/wallet-form.js')) ?>"></script><?php endif; ?>
 <?php if ($bankingModule): ?><script src="assets/banking-editor.js"></script><?php endif; ?>
 <?php if ($securityModule): ?><script src="assets/passkeys.js"></script><?php endif; ?>
 </body>

@@ -3925,6 +3925,27 @@ tbody tr:hover {
     display: grid;
 }
 
+[data-wallet-validation] [data-wallet-invalid] {
+    outline: 2px solid var(--color-danger);
+    outline-offset: 2px;
+}
+
+.wallet-field-error {
+    color: var(--color-danger-dark);
+    font-size: 12px;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+    [data-wallet-validation] [data-wallet-invalid] {
+        animation: wallet-required-field 700ms ease-out;
+    }
+
+    @keyframes wallet-required-field {
+        from { box-shadow: 0 0 0 7px var(--color-danger-bg); }
+        to { box-shadow: 0 0 0 0 transparent; }
+    }
+}
+
 .catalog-editor-sections {
     display: grid;
     padding: 4px 24px 10px;

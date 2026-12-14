@@ -73,7 +73,7 @@ final class AuthService
         }
 
         // Compatibilidad exacta con Sistema 14. No se reescribe el hash en la BD.
-        $compatibleHash = sha1(md5(sha1($email . $plainPassword)));
+        $compatibleHash = self::legacyPasswordHash($email, $plainPassword);
         if (hash_equals($stored, $compatibleHash)) {
             return true;
         }
@@ -82,6 +82,11 @@ final class AuthService
         $info = password_get_info($stored);
         return ($info['algo'] ?? null) !== null && ($info['algo'] ?? null) !== 0
             && password_verify($plainPassword, $stored);
+    }
+
+    public static function legacyPasswordHash(string $email, string $plainPassword): string
+    {
+        return sha1(md5(sha1($email . $plainPassword)));
     }
 
     public function requiresTwoFactor(array $user): bool

@@ -235,6 +235,7 @@ final class Catalogs
                     'email' => self::email('Correo'),
                     'fecha_nac' => self::date('Fecha de nacimiento'),
                     'usuario' => self::text('Usuario') + ['section' => 'Acceso y asignación'],
+                    'password' => self::password('Nueva contraseña') + ['autocomplete' => 'new-password'],
                     'tipo' => self::text('Tipo', false, 30),
                     'cliente' => self::relation('Cliente', 'clientes', 'id', 'nombre'),
                     'empresa_asignada' => self::relation('Empresa asignada', 'empresas', 'id', 'razon'),
