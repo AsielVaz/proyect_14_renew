@@ -22,6 +22,10 @@ final class ChatCollection
     ): ?array
     {
         $text = preg_replace('/^\h*\d+[.)]\h*/m', '', $text) ?? $text;
+        $walletEmail = ChatCatalogs::walletEmailRequest($text);
+        if ($walletEmail !== null) {
+            return $walletEmail;
+        }
         $walletBalance = self::walletBalanceRequest($text);
         if ($walletBalance !== null) {
             return $walletBalance;

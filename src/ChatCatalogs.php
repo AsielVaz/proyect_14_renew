@@ -18,6 +18,24 @@ final class ChatCatalogs
         'cuentas-especiales' => 'cuentas especiales', 'contactos' => 'contactos de banca',
     ];
 
+    public static function walletEmailRequest(string $text): ?array
+    {
+        if (!preg_match('/\b(?:carteras?|clientes?)\b/iu', $text)
+            || preg_match('/\b(?:log|bit[aá]cora|historial de env[ií]os|(?:se|fueron) (?:envi[oó]|mand[oó]|enviad[ao]s?|mandad[ao]s?))\b/iu', $text)) {
+            return null;
+        }
+        preg_match_all('~[a-z0-9.!#$%&\x27*+/=?^_`{|}\x7e-]+@[a-z0-9.-]+~i', $text, $matches);
+        $emails = array_unique(array_filter(array_map(static fn (string $email): string => strtolower(rtrim($email, '.')), $matches[0]),
+            static fn (string $email): bool => filter_var($email, FILTER_VALIDATE_EMAIL) !== false));
+        if (count($emails) !== 1) {
+            return null;
+        }
+        $filters = ['catalogo' => 'carteras', 'correo' => reset($emails), 'limite' => ChatQueries::MAX_LIMIT];
+        if (preg_match('/\b(?:cu[aá]nt[ao]s|cuenta|contar|conteo)\b/iu', $text)) {
+            $filters['contar'] = true;
+        }
+        return ['herramienta' => 'consultar_catalogos', 'modo' => 'catalogo', 'filtros' => $filters];
+    }
 
     public static function request(string $text, array $reference): ?array
     {
@@ -293,7 +311,17 @@ final class ChatCatalogs
             return 'Total de ' . $type . $subject . ': ' . number_format($result['totales']['registros']) . '.';
         }
         if ($result['filas'] === []) {
+            if (!empty($result['busqueda_correo_cartera']) && $request['modo'] !== 'pagina') {
+                return 'No encontré carteras con ese correo registrado.';
+            }
             return $request['modo'] === 'pagina' ? 'No hay más ' . $type . ' en ese listado.' : ChatQueries::NOT_FOUND;
+        }
+        if (!empty($result['busqueda_correo_cartera'])) {
+            $lines = array_map(static fn (array $row): string => $row['nombre'] . ' (#' . (int) $row['id'] . ')', $result['filas']);
+            if ($result['hay_mas']) {
+                $lines[] = 'Escribe «siguiente página» para ver más carteras.';
+            }
+            return implode("\n", $lines);
         }
         if ($configuration === 'correo_principal') {
             if ($result['pagina'] === 1 && count($result['filas']) === 1 && !$result['hay_mas']) {
@@ -378,6 +406,7 @@ final class ChatCatalogs
             'nombre' => ['type' => 'string', 'description' => 'Texto en el nombre, razón social o alias según el catálogo'],
             'codigo' => ['type' => 'string', 'description' => 'Clave exacta del catálogo: clave corta, clave SAT de concepto, unidad o forma de pago'],
             'rfc' => ['type' => 'string', 'description' => 'RFC exacto'],
+            'correo' => ['type' => 'string', 'description' => 'Correo exacto registrado en el catálogo de carteras, en los campos de saldos o facturación'],
             'cartera_id' => ['type' => 'integer', 'description' => 'ID de la cartera relacionada'],
             'cartera' => ['type' => 'string', 'description' => 'Nombre de la cartera relacionada'],
             'empresa_id' => ['type' => 'integer', 'description' => 'ID de la empresa relacionada'],
@@ -499,6 +528,19 @@ final class ChatCatalogs
         $alias = $catalog === 'carteras' ? 'c' : 't';
         $columns += ['id' => "{$alias}.id"];
         $where = [];
+        if (isset($filters['correo'])) {
+            self::requireWallets($catalog, 'La búsqueda por correo corresponde al catálogo de carteras.');
+            $email = strtolower(trim($filters['correo']));
+            if (!filter_var($email, FILTER_VALIDATE_EMAIL)) {
+                throw new ChatException('Indica una dirección de correo válida.');
+            }
+            $fields = 'c.nombre';
+            $conditions = [];
+            foreach (['correo', 'correo_2_s', 'correo_3_s', 'correo2', 'correo2_2_f', 'correo2_3_f'] as $column) {
+                $conditions[] = "BINARY LOWER(TRIM(c.{$column})) = " . ChatAccess::bind($params, $email);
+            }
+            $where[] = '(' . implode(' OR ', $conditions) . ')';
+        }
         if ($filters['panel'] ?? false) {
             self::requireWallets($catalog, 'El filtro del panel solo corresponde a carteras.');
             $where[] = $access->walletConditions($params);
@@ -508,7 +550,7 @@ final class ChatCatalogs
             $where[] = '(c.lidera=1 OR g.cliente_padre=c.id)';
         }
         foreach (array_intersect_key($filters, self::properties()) as $key => $value) {
-            if (in_array($key, ['catalogo','panel','lider','telefono','configuracion'], true)) {
+            if (in_array($key, ['catalogo','panel','lider','telefono','configuracion','correo'], true)) {
                 continue;
             }
             $column = $columns[$key] ?? throw new ChatException('Ese filtro no corresponde a ' . self::NAMES[$catalog] . '.');

@@ -889,6 +889,9 @@ final class ChatQueries
     {
         $params = [];
         $catalog = array_intersect_key($filters, ['catalogo'=>true,'configuracion'=>true]);
+        if (isset($filters['correo'])) {
+            $catalog = ['catalogo' => $filters['catalogo'], 'busqueda_correo_cartera' => true];
+        }
         if ($filters['catalogo'] === 'carteras' && !empty($filters['contar']) && (isset($filters['grupo_id']) || isset($filters['grupo']))) {
             $groups = $this->walletSelectionCandidates($filters, $access, true);
             if ($groups === []) {
@@ -916,7 +919,7 @@ final class ChatQueries
             ) SELECT candidatas.* FROM candidatas
                 WHERE id IN (SELECT id FROM exactas) OR NOT EXISTS (SELECT 1 FROM exactas)";
         }
-        if (!$phone && !isset($filters['configuracion']) && $filters['catalogo'] === 'carteras'
+        if (!$phone && !isset($filters['configuracion']) && !isset($filters['correo']) && $filters['catalogo'] === 'carteras'
             && (isset($filters['nombre']) || isset($filters['id']) || isset($filters['rfc']))) {
             return $this->walletReport($sql, $params, $filters, $access) + $catalog;
         }

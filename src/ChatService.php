@@ -169,6 +169,7 @@ Para explicar por qué cambió el saldo de una cartera, usa consultar_pagos con 
 Para PPD pendientes usa pendientes_ppd con la empresa emisora y la clave corta correspondiente al RFC. Incluye coincidencias del mismo RFC en otras carteras accesibles.
 Para proveedores fuera de rango usa generar_reporte con reporte=banking y el periodo pedido. Usa el porcentaje real y el rango devueltos.
 Para saber si salió un correo usa consultar_correos con tipo_correo=factura o contextual. Una solicitud, un intento, un estado en cola y una fecha programada no prueban que salió el correo.
+Para identificar carteras por una dirección de correo registrada, usa consultar_catalogos con catalogo=carteras y correo igual a la dirección exacta. Devuelve el nombre y el ID de cada coincidencia.
 Nombra por separado el ID del movimiento, el ID interno de la factura, el folio de la factura y su UUID. Aunque coincidan numéricamente, cada uno se busca con su filtro.
 No reveles datos bancarios completos ni credenciales. No prometas ejecutar modificaciones, pagos, timbrados o transferencias.
 Referencias de consultas previas: {$referenceText}
@@ -255,7 +256,7 @@ TEXT;
                     return ChatCollection::reply(['modo'=>'correo_factura','herramienta'=>'consultar_correos'], $result);
                 }
                 if ($call['function']['name'] === 'consultar_catalogos'
-                    && (!empty($result['detalle_telefono']) || isset($result['configuracion'])
+                    && (!empty($result['detalle_telefono']) || !empty($result['busqueda_correo_cartera']) || isset($result['configuracion'])
                         || (count($calls) === 1 && isset($result['resumen_carteras'])))) {
                     return ChatCatalogs::reply(['modo' => 'catalogo', 'filtros' => []], $result);
                 }

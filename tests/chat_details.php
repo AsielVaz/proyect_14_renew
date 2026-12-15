@@ -798,6 +798,18 @@ $check(str_contains($ambiguousEmail,'Indica el ID') && !str_contains($ambiguousE
     && str_contains($lookupAsk('Cartera 10H',44,$oldThread),'Saldo conjunto de todas las coincidencias'),
     'Un correo ambiguo pide un ID. El reporte general de cartera conserva todas las coincidencias.');
 
+$pdo->exec("UPDATE clientes SET correo_3_s='  BUSQUEDA@fixture.test ', correo2_3_f='busqueda@fixture.test' WHERE id=101");
+$pdo->exec("UPDATE clientes SET correo2_3_f='busqueda@fixture.test' WHERE id=102");
+$pdo->exec("UPDATE clientes SET correo_3_s='otra-busqueda@fixture.test' WHERE id=302");
+$check($lookupAsk('¿En cuáles carteras está registrado el correo busqueda@fixture.test?',44,$oldThread)
+    === "JiMMy Cartera A (#101)\nJiMMy Cartera B (#102)",
+    'La búsqueda inversa muestra solo carteras con coincidencia exacta en sus correos configurados y elimina duplicados.');
+$check($lookupAsk('¿En qué clientes está registrado historico@fixture.test?',44,$oldThread)
+    === 'No encontré carteras con ese correo registrado.',
+    'Una dirección que solo aparece en el log no identifica una cartera.');
+$check(str_contains($lookupAsk('Carteras con correo busqueda@fixture.test',42,$lookupChat),'no tiene permiso'),
+    'La búsqueda inversa conserva el permiso del catálogo de carteras.');
+
 $check(str_contains($lookupAsk('¿Quién hizo la factura #10?',44,$oldThread), 'Creada por Ana Pérez Ruiz (usuario #44)')
     && str_contains($lookupAsk('¿Y quién la hizo?',44,$oldThread), 'Ana Pérez Ruiz')
     && str_contains($lookupAsk('¿Quién creó la factura UUID a1234567-abcd-1234-ab12-123456789abc?',44,$oldThread), 'Ana Pérez Ruiz'),
