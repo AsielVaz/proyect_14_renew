@@ -91,7 +91,7 @@ final class Catalogs
                     ]),
                     'porcentajeCom' => self::number('Comisión', false, '0.01') + ['column' => 'comision'],
                     'archivo' => self::file('Imagen del cliente', 'image/jpeg,image/png,image/webp,image/gif') + ['column' => 'imagen', 'uploadDirectory' => 'clients'],
-                    'activo' => self::checkbox('Activo'),
+                    'activo' => self::checkbox('Activo') + ['defaultChecked' => true],
                     'revision' => self::checkbox('En revisión'),
 
                     'sub_com1' => self::relation('Comisión adicional (1)', 'clientes', 'id', 'nombre') + ['column' => '1_subcomision', 'section' => 'Comisiones adicionales', 'showId' => false],

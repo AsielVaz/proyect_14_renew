@@ -817,7 +817,13 @@ if ($report && ($_GET['export'] ?? '') === 'csv') {
     exit;
 }
 
-$expectsJson = false;
+$actionRequested = $_POST['action'] ?? '';
+$invoiceStampJson = $_SERVER['REQUEST_METHOD'] === 'POST' && $invoiceModule
+    && str_contains((string) ($_SERVER['HTTP_ACCEPT'] ?? ''), 'application/json')
+    && ($actionRequested === 'invoice_stamp'
+        || ($actionRequested === 'invoice_create' && ($_POST['stamp_on_save'] ?? '') === '1'));
+$expectsJson = $invoiceStampJson;
+$stampInvoiceId = null;
 try {
     if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         verify_csrf();
@@ -898,18 +904,19 @@ try {
                 $isNewInvoice = $postAction === 'invoice_create';
                 $stampOnSave = $isNewInvoice && ($_POST['stamp_on_save'] ?? '') === '1';
                 if ($isNewInvoice) {
+                    $submission = $_POST['stamp_submission'] ?? '';
+                    $validSubmission = is_string($submission) && preg_match('/^[a-f0-9]{32}$/D', $submission) === 1;
+                    $previousInvoiceId = $validSubmission ? (int) ($_SESSION['invoice_stamp_submissions'][$submission] ?? 0) : 0;
                     if ($stampOnSave) {
-                        $submission = $_POST['stamp_submission'] ?? '';
-                        if (!is_string($submission) || preg_match('/^[a-f0-9]{32}$/D', $submission) !== 1) {
+                        if (!$validSubmission) {
                             throw new RuntimeException('Recarga el formulario antes de guardar y timbrar la factura.');
-                        }
-                        $previousInvoiceId = (int) ($_SESSION['invoice_stamp_submissions'][$submission] ?? 0);
-                        if ($previousInvoiceId > 0) {
-                            redirect('?invoice=list&q=' . $previousInvoiceId);
                         }
                         ignore_user_abort(true);
                     }
-                    if ($invoiceReconciliationDay !== null) {
+                    if ($previousInvoiceId > 0 && (!$invoiceStampJson || !$stampOnSave)) {
+                        redirect('?invoice=list&q=' . $previousInvoiceId);
+                    }
+                    if ($previousInvoiceId <= 0 && $invoiceReconciliationDay !== null) {
                         $reconciliationPaymentId = filter_var($_GET['payment_id'] ?? null, FILTER_VALIDATE_INT) ?: 0;
                         if ($reconciliationPaymentId !== (int) ($_POST['payment_id'] ?? 0)) {
                             throw new RuntimeException('El depósito asociado a la conciliación no coincide.');
@@ -919,7 +926,7 @@ try {
                             $invoiceReconciliationDay
                         );
                     }
-                    $invoiceId = invoice_repository()->create($_POST, $operatorId);
+                    $invoiceId = $previousInvoiceId > 0 ? $previousInvoiceId : invoice_repository()->create($_POST, $operatorId);
                     if (!$stampOnSave) {
                         flash('success', 'Factura #' . $invoiceId . ' guardada con sus conceptos y relaciones. Quedó pendiente de timbrado.');
                         redirect($invoiceReconciliationDay !== null
@@ -931,13 +938,14 @@ try {
                 } else {
                     $invoiceId = (int) ($_POST['id'] ?? 0);
                 }
+                $stampInvoiceId = $invoiceId > 0 ? $invoiceId : null;
                 ignore_user_abort(true);
                 @set_time_limit(0);
                 try {
                     $clientPortal?->assertDocument('factura', $invoiceId, true);
                     $message = fiscal_document_service()->stampInvoice($invoiceId, $operatorId);
                 } catch (Throwable $stampException) {
-                    if (!$stampOnSave) throw $stampException;
+                    if (!$stampOnSave || $invoiceStampJson) throw $stampException;
                     flash('error', 'La factura #' . $invoiceId . ' se guardó, pero no se pudo confirmar el timbrado. '
                         . $stampException->getMessage() . ' Revisa su estado antes de reintentar.');
                     redirect('?invoice=list&q=' . $invoiceId);
@@ -952,7 +960,13 @@ try {
                     $message .= ' La factura quedó timbrada, pero el correo automático no pudo completarse: ' . $emailException->getMessage();
                 }
                 flash('success', $stampOnSave ? 'Factura #' . $invoiceId . ' guardada. ' . $message : $message);
-                redirect($stampOnSave ? '?invoice=list&q=' . $invoiceId : '?invoice=list');
+                $stampRedirect = $stampOnSave ? '?invoice=list&q=' . $invoiceId : '?invoice=list';
+                if ($invoiceStampJson) {
+                    header('Content-Type: application/json; charset=UTF-8');
+                    echo json_encode(['ok' => true, 'redirect' => $stampRedirect], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+                    exit;
+                }
+                redirect($stampRedirect);
             } elseif ($postAction === 'invoice_resend') {
                 $invoiceId = (int) ($_POST['id'] ?? 0);
                 $clientPortal?->assertDocument('factura', $invoiceId);
@@ -1192,7 +1206,16 @@ try {
     if ($expectsJson) {
         http_response_code(422);
         header('Content-Type: application/json; charset=UTF-8');
-        echo json_encode(['ok' => false, 'message' => $exception->getMessage()], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+        $errorMessage = $exception->getMessage();
+        if ($invoiceStampJson && (!($exception instanceof RuntimeException) || $exception instanceof PDOException)) {
+            $requestId = auth_request_id();
+            error_log('Invoice stamp request ' . $requestId . ': ' . get_class($exception));
+            $errorMessage = 'Se produjo un error interno al timbrar. Referencia: ' . $requestId . '.';
+        }
+        if ($invoiceStampJson && $stampInvoiceId !== null) {
+            $errorMessage = 'Factura #' . $stampInvoiceId . ".\n" . $errorMessage;
+        }
+        echo json_encode(['ok' => false, 'message' => $errorMessage], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_INVALID_UTF8_SUBSTITUTE);
         exit;
     }
     flash('error', $exception->getMessage());
@@ -3267,7 +3290,7 @@ $passkeys = $securityModule ? passkey_repository()->publicCredentialsForUser(cur
                             </select>
                         <?php elseif ($field['type'] === 'checkbox'): ?>
                             <span class="checkbox-control">
-                                <input id="<?= e($inputId) ?>" type="checkbox" name="<?= e($name) ?>" value="<?= e($field['checkedValue'] ?? '1') ?>" <?= in_array((string) $value, ['1', 'true', 'on', 'si', 'Sí'], true) ? 'checked' : '' ?>>
+                                <input id="<?= e($inputId) ?>" type="checkbox" name="<?= e($name) ?>" value="<?= e($field['checkedValue'] ?? '1') ?>" <?= (!$record && ($field['defaultChecked'] ?? false)) || in_array((string) $value, ['1', 'true', 'on', 'si', 'Sí'], true) ? 'checked' : '' ?>>
                                 <span>Habilitado</span>
                             </span>
                         <?php elseif ($field['type'] === 'file'): ?>
@@ -3516,6 +3539,11 @@ $passkeys = $securityModule ? passkey_repository()->publicCredentialsForUser(cur
         const submitter = event.submitter;
         const isStampOnSave = (action === 'invoice_create' || action === 'complement_create')
             && submitter?.name === 'stamp_on_save' && submitter.value === '1';
+        if (action === 'invoice_stamp' || (action === 'invoice_create' && isStampOnSave)) {
+            event.preventDefault();
+            void submitInvoiceStamp(form, submitter);
+            return;
+        }
         const operation = thirdPartyOperations[isStampOnSave ? action.replace('_create', '_stamp') : action];
         if (operation) {
             showSystemLoader(operation[0], operation[1], {delay: 80});
@@ -5094,7 +5122,7 @@ $passkeys = $securityModule ? passkey_repository()->publicCredentialsForUser(cur
         style: 'currency', currency: 'MXN', minimumFractionDigits: 2, maximumFractionDigits: 6
     });
 
-    const showToast = (text, type = 'error') => {
+    const showToast = (text, type = 'error', persistent = false) => {
         let stack = document.querySelector('.toast-stack');
         if (!stack) {
             stack = document.createElement('div');
@@ -5104,6 +5132,7 @@ $passkeys = $securityModule ? passkey_repository()->publicCredentialsForUser(cur
         }
         const toast = document.createElement('div');
         toast.className = `glass-toast ${type}`;
+        if (persistent) toast.classList.add('toast-persistent');
         const icon = document.createElement('span');
         icon.className = 'toast-icon';
         icon.textContent = '!';
@@ -5126,7 +5155,32 @@ $passkeys = $securityModule ? passkey_repository()->publicCredentialsForUser(cur
         close.addEventListener('click', dismiss);
         toast.append(icon, copy, close);
         stack.appendChild(toast);
-        window.setTimeout(dismiss, 6500);
+        if (!persistent) window.setTimeout(dismiss, 6500);
+    };
+
+    const submitInvoiceStamp = async (form, submitter) => {
+        if (form.dataset.stampSubmitting === 'true') return;
+        form.dataset.stampSubmitting = 'true';
+        const [title, message] = thirdPartyOperations.invoice_stamp;
+        showSystemLoader(title, message, {delay: 80});
+        try {
+            const payload = new FormData(form);
+            if (submitter?.name) payload.set(submitter.name, submitter.value);
+            const response = await fetch(form.getAttribute('action') || window.location.href, {
+                method: 'POST', body: payload, headers: {'Accept': 'application/json'}
+            });
+            const result = await response.json().catch(() => null);
+            if (!response.ok || !result?.ok || typeof result.redirect !== 'string') {
+                throw new Error(result?.message || `El sistema devolvió una respuesta inesperada (HTTP ${response.status}). Revisa el estado de la factura antes de volver a timbrar.`);
+            }
+            window.location.assign(result.redirect);
+        } catch (error) {
+            showToast(error instanceof Error && error.name !== 'TypeError' ? error.message
+                : 'Se perdió la conexión durante el timbrado. Revisa el estado de la factura antes de volver a intentarlo.', 'error', true);
+        } finally {
+            delete form.dataset.stampSubmitting;
+            hideSystemLoader();
+        }
     };
 
     const appendCalculatorCell = (row, text, tag = 'td', className = '') => {

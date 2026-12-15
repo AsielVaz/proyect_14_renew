@@ -23,7 +23,7 @@ final class FiscalDocumentService
             'accion' => 'facturar', 'id' => $id, 'usuario' => $operatorId,
             'nota' => 'Timbrado desde Sistema 14',
             'skip_automatic_email' => '1',
-        ]);
+        ], invoiceStamp: true);
         $this->assertRemoteSuccess($response, 'No fue posible timbrar la factura.');
         return (string) ($response['mensaje'] ?? $response['message'] ?? 'La factura fue enviada a timbrado.');
     }
@@ -81,7 +81,7 @@ final class FiscalDocumentService
         if (!$mustBeStamped && $stamped) throw new RuntimeException('El complemento ya fue timbrado anteriormente.');
     }
 
-    private function post(string $path, array $fields): array
+    private function post(string $path, array $fields, bool $invoiceStamp = false): array
     {
         if (!function_exists('curl_init')) {
             throw new RuntimeException('La extensión cURL es necesaria para comunicarse con el servicio fiscal.');
@@ -110,6 +110,9 @@ final class FiscalDocumentService
         curl_close($handle);
         $body = trim((string) $body);
         $data = $this->extractRemoteResult($body);
+        if ($invoiceStamp && !$this->invoiceStampSucceeded($status, $data)) {
+            throw new RuntimeException($this->invoiceStampDiagnostic($status, $data, $body));
+        }
         if (($status < 200 || $status >= 300) && !($data['useful_result'] ?? false)) {
             throw new RuntimeException('El servicio fiscal devolvió una respuesta no válida.');
         }
@@ -117,6 +120,43 @@ final class FiscalDocumentService
             throw new RuntimeException('El servicio fiscal devolvió una respuesta no válida.');
         }
         return $data;
+    }
+
+    private function invoiceStampSucceeded(int $status, ?array $data): bool
+    {
+        if ($data['useful_result'] ?? false) return true;
+        $result = $data['status'] ?? $data['estatus'] ?? '';
+        return $status >= 200 && $status < 300 && is_scalar($result)
+            && in_array(strtolower(trim((string) $result)), ['success', 'ok'], true);
+    }
+
+    private function invoiceStampDiagnostic(int $status, ?array $data, string $body): string
+    {
+        $result = $data['status'] ?? $data['estatus'] ?? '';
+        $knownError = is_scalar($result) && in_array(strtolower(trim((string) $result)), ['error', 'failed', 'failure'], true);
+        $lines = [$knownError ? 'El servicio fiscal rechazó el timbrado.' : 'El servicio fiscal devolvió una respuesta que el sistema no pudo interpretar.'];
+        $lines[] = 'HTTP ' . $status . ' · ' . strlen($body) . ' bytes de respuesta.';
+        $code = $data['codigo'] ?? $data['Codigo'] ?? $data['code'] ?? null;
+        if (is_scalar($code) && preg_match('/^[A-Z0-9_-]{1,24}$/iD', (string) $code)) {
+            $lines[] = 'Código fiscal: ' . $code;
+        }
+        foreach (['message', 'mensaje', 'Mensaje', 'subMensaje', 'error'] as $key) {
+            $message = self::safeInvoiceStampDiagnostic($data[$key] ?? null);
+            if ($message !== '' && !in_array($message, $lines, true)) $lines[] = $message;
+        }
+        if ($data === null && ($message = self::safeInvoiceStampDiagnostic($body)) !== '') {
+            $lines[] = $message;
+        }
+        return implode("\n", $lines);
+    }
+
+    private static function safeInvoiceStampDiagnostic(mixed $value): string
+    {
+        if (!is_string($value) || strlen($value) > 1200
+            || preg_match('~[<>{}\[\]]|https?://|(?:SELECT|INSERT INTO|UPDATE|DELETE FROM)\s|SQLSTATE|stack trace|(?:password|contrase[ñn]a|token|api[_ -]?key|authorization|secret|sello|certificado|clave privada|cookie)\s*[:=]|\b[A-Z]{3,4}\d{6}[A-Z0-9]{3}\b|[A-Z0-9+/]{40,}~iu', $value) !== 0) {
+            return '';
+        }
+        return trim(preg_replace('/[\x00-\x1f\x7f]+/', ' ', $value) ?? '');
     }
 
     private function prepareLongRunningStamp(): void
@@ -186,17 +226,21 @@ final class FiscalDocumentService
     private function normalizeRemoteResult(array $response): array
     {
         $answer = $response['Respuesta'] ?? $response['respuesta'] ?? null;
-        $additional = trim((string) ($response['DatoAdicional'] ?? $response['datoAdicional'] ?? ''));
-        $uuid = preg_match('/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i', $additional)
-            ? strtoupper($additional)
-            : trim((string) ($response['uuid'] ?? ''));
-        if ($answer === true || $answer === 1 || $answer === '1' || strtolower((string) $answer) === 'true' || $uuid !== '') {
+        $uuid = '';
+        foreach ([$response['DatoAdicional'] ?? $response['datoAdicional'] ?? null, $response['uuid'] ?? null] as $candidate) {
+            if (is_string($candidate) && preg_match('/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/iD', trim($candidate))) {
+                $uuid = strtoupper(trim($candidate));
+                break;
+            }
+        }
+        $normalizedAnswer = is_scalar($answer) ? strtolower((string) $answer) : '';
+        if ($answer === true || in_array($normalizedAnswer, ['1', 'true'], true) || $uuid !== '') {
             $response['status'] = 'success';
             $response['useful_result'] = true;
             if ($uuid !== '') {
                 $response['uuid'] = $uuid;
             }
-        } elseif ($answer === false || $answer === 0 || $answer === '0' || strtolower((string) $answer) === 'false') {
+        } elseif ($answer === false || in_array($normalizedAnswer, ['0', 'false'], true)) {
             $response['status'] = 'error';
         }
         return $response;

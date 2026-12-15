@@ -4418,6 +4418,11 @@ tbody tr:hover {
     font-size: 13px;
 }
 
+.glass-toast.toast-persistent p {
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+}
+
 .toast-close {
     padding: 0 3px;
     border: 0;
