@@ -26,7 +26,8 @@ foreach (['no', 'movimiento', 'fin_dia'] as $value) {
     $client = $repository->find($catalog, $clientId);
     if ($clientId <= 0 || $client['info_3'] !== $value || (int) $client['activo'] !== 1
         || $client['correo'] !== $input['correo'] || $client['correo2'] !== $input['correo2']
-        || (float) $client['comision'] !== 2.25 || $client['facturacion_automatica'] !== 'Si') {
+        || (float) $client['comision'] !== 2.25 || $client['facturacion_automatica'] !== 'Si'
+        || $client['color'] !== '000000' || $client['texto'] !== '000') {
         throw new RuntimeException('El alta no guardó correctamente la cartera con la opción ' . $value . '.');
     }
     $audit = $pdo->prepare('SELECT COUNT(*) FROM log_general WHERE id_usuario = 42 AND modulo = :modulo AND accion = :accion');
@@ -36,9 +37,12 @@ foreach (['no', 'movimiento', 'fin_dia'] as $value) {
     }
 }
 
+$legacyColors = $pdo->prepare("UPDATE clientes SET color = 'FFEB84', texto = 'fff' WHERE id = :id");
+$legacyColors->execute(['id' => $clientId]);
 $repository->save($catalog, $input + ['notificacion_movimientos' => 'movimiento'], $clientId, 42);
-if ($repository->find($catalog, $clientId)['info_3'] !== 'movimiento') {
-    throw new RuntimeException('La edición no guardó la opción de notificación.');
+$client = $repository->find($catalog, $clientId);
+if ($client['info_3'] !== 'movimiento' || $client['color'] !== 'FFEB84' || $client['texto'] !== 'fff') {
+    throw new RuntimeException('La edición debe guardar la notificación y conservar los colores previos.');
 }
 try {
     $repository->save($catalog, $input + ['notificacion_movimientos' => 'valor_invalido'], null, 42);

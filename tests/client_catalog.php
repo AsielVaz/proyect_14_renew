@@ -7,7 +7,7 @@ require_once __DIR__ . '/../src/Catalogs.php';
 use App\Catalogs;
 
 $expected = [
-    'nombre', 'telefono', 'esquema_comision', 'porcentajeCom', 'color', 'texto',
+    'nombre', 'telefono', 'esquema_comision', 'porcentajeCom',
     'archivo', 'activo', 'revision',
     'sub_com1', 'porcentaje1', 'sub_com2', 'porcentaje2', 'sub_com3', 'porcentaje3',
     'correo', 'correoSaldos2', 'correoSaldos3',
