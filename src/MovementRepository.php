@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App;
 
 use PDO;
+use PDOException;
 use RuntimeException;
 use Throwable;
 
@@ -955,7 +956,7 @@ final class MovementRepository
             throw new RuntimeException('El detalle del traspaso es obligatorio.');
         }
 
-        return $this->transaction(function () use ($originId, $destinationId, $amount, $detail, $operatorId): array {
+        return $this->transferTransaction(function () use ($originId, $destinationId, $amount, $detail, $operatorId): array {
             $this->lockClients([$originId, $destinationId]);
             $this->assertOperator($operatorId);
             $date = date('Y-m-d');
@@ -1003,7 +1004,7 @@ final class MovementRepository
 
     public function deleteTransfer(int $entryId, int $operatorId): array
     {
-        return $this->transaction(function () use ($entryId, $operatorId): array {
+        return $this->transferTransaction(function () use ($entryId, $operatorId): array {
             $this->assertOperator($operatorId);
             $entry = $this->paymentForUpdate($entryId);
             if (($entry['descripcion'] ?? '') !== 'Traspaso' || ($entry['tipo_movimiento'] ?? '') !== 'Deposito') {
@@ -1506,6 +1507,22 @@ final class MovementRepository
             'action' => $action, 'operator' => $operatorId, 'payment' => $paymentId,
             'data' => json_encode($data, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR),
         ]);
+    }
+
+    private function transferTransaction(callable $callback): array
+    {
+        $maxAttempts = 3;
+        for ($attempt = 1; ; $attempt++) {
+            try {
+                return $this->transaction($callback);
+            } catch (PDOException $exception) {
+                if ((int) ($exception->errorInfo[1] ?? 0) !== 1213 || $attempt >= $maxAttempts) {
+                    throw $exception;
+                }
+                // El siguiente intento calcula los saldos después de revertir la transacción anterior.
+                usleep(random_int(25_000, 75_000) * $attempt);
+            }
+        }
     }
 
     private function transaction(callable $callback): mixed
