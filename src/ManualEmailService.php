@@ -26,6 +26,7 @@ final class ManualEmailService
         'enclenci' => ['name' => 'Enclenci', 'email' => 'ventas@enclenci.com', 'template' => 'generaCorreEnclenci'],
         'toki' => ['name' => 'Tokidoki Mick', 'email' => 'asesor@tokidoki-mick.com', 'template' => 'generaCorreoToki'],
         'redtrade' => ['name' => 'Redtrade', 'email' => 'ofertas@redtrade.mx', 'template' => 'generaCorreoRedTrade'],
+        'agrocompost' => ['name' => 'Grupo Agrocompost', 'email' => 'ventas@grupoagrocompost.com', 'template' => 'generaCorreoAgro'],
         'z4' => ['name' => 'Agropecuaria Z4', 'email' => 'presupuestos@agropecuaria-z4.com', 'template' => 'generaCorreoZ4'],
         'vostokoff' => ['name' => 'Vostokoff', 'email' => 'ventas@vostokoff.com', 'template' => 'generaCorreoVos'],
         'maguire' => ['name' => 'Maguire', 'email' => 'pedidos@maguire.mx', 'template' => 'generaCorreoMaguire'],

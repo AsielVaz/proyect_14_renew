@@ -4266,3 +4266,435 @@ function generaCorreoBase($mensaje)
 HTML;
 }
 
+function generaCorreoAgro($mensaje)
+{
+    return <<<HTML
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta http-equiv="X-UA-Compatible" content="IE=edge">
+    <meta name="color-scheme" content="light">
+    <meta name="supported-color-schemes" content="light">
+    <title>Grupo Agrocompost</title>
+    <style>
+        @media only screen and (max-width: 560px) {
+            td.agro-message { padding-right: 12px !important; padding-left: 12px !important; }
+            .agro-message table th, .agro-message table td { padding: 4px !important; overflow-wrap: anywhere; }
+        }
+    </style>
+</head>
+
+<body style="margin:0; padding:0; width:100%; background-color:#F2F4EF; font-family:Arial, Helvetica, sans-serif; -webkit-text-size-adjust:100%; -ms-text-size-adjust:100%;">
+
+    <!--
+        GRUPO AGROCOMPOST
+        Referencia: https://grupoagrocompost.com/
+
+        Paleta corporativa:
+        Verde claro: #96BD20
+        Verde agrícola: #078233
+        Naranja: #F39200
+        Verde oscuro: #17452B
+        Blanco: #FFFFFF
+
+        Identidad visual basada en el logotipo original,
+        reinterpretada mediante tablas y texto HTML para evitar
+        imágenes externas y problemas de compatibilidad.
+    -->
+
+    <!-- Texto de previsualización -->
+    <div style="display:none; font-size:1px; line-height:1px; color:#F2F4EF; max-height:0; max-width:0; opacity:0; overflow:hidden; mso-hide:all;">
+        Calidad, confianza y soluciones para el comercio de productos agrícolas.
+    </div>
+
+    <!-- Contenedor general -->
+    <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" bgcolor="#F2F4EF" style="width:100%; background-color:#F2F4EF; border-collapse:collapse;">
+        <tr>
+            <td align="center" style="padding:30px 10px;">
+
+                <!--[if mso]>
+                <table role="presentation" width="600" cellpadding="0" cellspacing="0" border="0">
+                    <tr>
+                        <td>
+                <![endif]-->
+
+                <!-- Contenedor principal de 600px -->
+                <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" bgcolor="#FFFFFF" style="width:100%; max-width:600px; background-color:#FFFFFF; border-collapse:collapse; border:1px solid #E1E6DC;">
+
+                    <!-- Franja de colores corporativos -->
+                    <tr>
+                        <td style="padding:0;">
+                            <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="width:100%; border-collapse:collapse;">
+                                <tr>
+                                    <td width="40%" height="6" bgcolor="#96BD20" style="background-color:#96BD20; font-size:0; line-height:6px;">&nbsp;</td>
+                                    <td width="40%" height="6" bgcolor="#078233" style="background-color:#078233; font-size:0; line-height:6px;">&nbsp;</td>
+                                    <td width="20%" height="6" bgcolor="#F39200" style="background-color:#F39200; font-size:0; line-height:6px;">&nbsp;</td>
+                                </tr>
+                            </table>
+                        </td>
+                    </tr>
+
+                    <!-- Encabezado corporativo -->
+                    <tr>
+                        <td align="center" bgcolor="#FFFFFF" style="padding:35px 25px; background-color:#FFFFFF;">
+
+                            <table role="presentation" cellpadding="0" cellspacing="0" border="0" align="center" style="border-collapse:collapse;">
+                                <tr>
+
+                                    <!-- Símbolo agrícola construido en HTML -->
+                                    <td width="76" valign="middle" style="width:76px; padding-right:15px;">
+
+                                        <table role="img" aria-label="Símbolo de Grupo Agrocompost inspirado en el sol y los campos agrícolas" width="76" cellpadding="0" cellspacing="0" border="0" style="width:76px; border:3px solid #96BD20; border-radius:38px; border-collapse:separate; overflow:hidden;">
+                                            <tr>
+                                                <td align="center" height="38" bgcolor="#F39200" style="height:38px; background-color:#F39200; color:#FFFFFF; font-family:Arial, Helvetica, sans-serif; font-size:30px; line-height:38px; border-radius:35px 35px 0 0;">
+                                                    &#9728;
+                                                </td>
+                                            </tr>
+                                            <tr>
+                                                <td bgcolor="#078233" style="background-color:#078233; border-radius:0 0 35px 35px; padding:3px 7px 7px 7px;">
+                                                    <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="width:100%; border-collapse:collapse;">
+                                                        <tr>
+                                                            <td height="5" bgcolor="#96BD20" style="background-color:#96BD20; font-size:0; line-height:5px;">&nbsp;</td>
+                                                        </tr>
+                                                        <tr>
+                                                            <td height="4" style="font-size:0; line-height:4px;">&nbsp;</td>
+                                                        </tr>
+                                                        <tr>
+                                                            <td height="5" bgcolor="#96BD20" style="background-color:#96BD20; font-size:0; line-height:5px;">&nbsp;</td>
+                                                        </tr>
+                                                        <tr>
+                                                            <td height="4" style="font-size:0; line-height:4px;">&nbsp;</td>
+                                                        </tr>
+                                                        <tr>
+                                                            <td height="5" bgcolor="#96BD20" style="background-color:#96BD20; font-size:0; line-height:5px;">&nbsp;</td>
+                                                        </tr>
+                                                    </table>
+                                                </td>
+                                            </tr>
+                                        </table>
+
+                                    </td>
+
+                                    <!-- Nombre corporativo -->
+                                    <td valign="middle" align="left" style="font-family:Arial, Helvetica, sans-serif;">
+                                        <p style="margin:0; color:#292929; font-size:19px; font-weight:bold; line-height:24px; letter-spacing:3px;">
+                                            GRUPO
+                                        </p>
+                                        <p style="margin:0; color:#17452B; font-size:24px; font-weight:bold; line-height:30px; letter-spacing:0.5px;">
+                                            AGROCOMPOST
+                                        </p>
+                                    </td>
+
+                                </tr>
+                            </table>
+
+                        </td>
+                    </tr>
+
+                    <!-- Sección principal -->
+                    <tr>
+                        <td align="center" bgcolor="#17452B" style="background-color:#17452B; padding:45px 30px;">
+
+                            <p style="margin:0 0 15px 0; color:#B5D64C; font-family:Arial, Helvetica, sans-serif; font-size:11px; font-weight:bold; line-height:18px; letter-spacing:3px; text-transform:uppercase;">
+                                Calidad desde el origen
+                            </p>
+
+                            <h1 style="margin:0 0 20px 0; color:#FFFFFF; font-family:Arial, Helvetica, sans-serif; font-size:32px; font-weight:bold; line-height:40px;">
+                                Cultivamos confianza.<br>
+                                Impulsamos negocios.
+                            </h1>
+
+                            <p style="margin:0; color:#E4EDD9; font-family:Arial, Helvetica, sans-serif; font-size:16px; line-height:26px;">
+                                Soluciones comerciales para el abastecimiento de productos agrícolas de calidad.
+                            </p>
+
+                            <table role="presentation" width="65" cellpadding="0" cellspacing="0" border="0" align="center" style="width:65px; border-collapse:collapse;">
+                                <tr>
+                                    <td height="25" style="font-size:0; line-height:25px;">&nbsp;</td>
+                                </tr>
+                                <tr>
+                                    <td height="4" bgcolor="#F39200" style="background-color:#F39200; font-size:0; line-height:4px;">&nbsp;</td>
+                                </tr>
+                            </table>
+
+                        </td>
+                    </tr>
+
+                    <!-- Cuerpo del mensaje -->
+                    <tr>
+                        <td class="agro-message" align="left" style="padding:38px 32px 30px 32px; font-family:Arial, Helvetica, sans-serif;">
+
+                            <!-- Inicio del contenido editable -->
+
+                            <h2 style="margin:0 0 22px 0; color:#17452B; font-size:23px; font-weight:bold; line-height:30px;">
+                                Mensaje importante
+                            </h2>
+
+                            <div style="color:#454A42; font-size:15px; line-height:25px;">
+                                {$mensaje}
+                            </div>
+
+                            <!-- Fin del contenido editable -->
+
+                        </td>
+                    </tr>
+
+                    <!-- Separador -->
+                    <tr>
+                        <td style="padding:0 32px;">
+                            <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="width:100%; border-collapse:collapse;">
+                                <tr>
+                                    <td height="1" bgcolor="#E1E6DC" style="background-color:#E1E6DC; font-size:0; line-height:1px;">&nbsp;</td>
+                                </tr>
+                            </table>
+                        </td>
+                    </tr>
+
+                    <!-- Productos y servicios -->
+                    <tr>
+                        <td style="padding:30px 32px 35px 32px;">
+
+                            <p style="margin:0 0 8px 0; color:#078233; font-family:Arial, Helvetica, sans-serif; font-size:11px; font-weight:bold; line-height:18px; letter-spacing:2px; text-transform:uppercase;">
+                                Nuestro catálogo
+                            </p>
+
+                            <h2 style="margin:0 0 23px 0; color:#17452B; font-family:Arial, Helvetica, sans-serif; font-size:24px; line-height:30px;">
+                                Productos y servicios
+                            </h2>
+
+                            <!-- Producto 1 -->
+                            <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" bgcolor="#F5F8F0" style="width:100%; background-color:#F5F8F0; border-collapse:collapse;">
+                                <tr>
+                                    <td width="5" bgcolor="#96BD20" style="width:5px; background-color:#96BD20;">&nbsp;</td>
+                                    <td style="padding:17px 18px;">
+                                        <p style="margin:0 0 5px 0; color:#17452B; font-family:Arial, Helvetica, sans-serif; font-size:16px; font-weight:bold; line-height:22px;">
+                                            Semillas y granos
+                                        </p>
+                                        <p style="margin:0; color:#626A5D; font-family:Arial, Helvetica, sans-serif; font-size:13px; line-height:21px;">
+                                            Comercialización de semillas y granos alimenticios al por mayor.
+                                        </p>
+                                    </td>
+                                </tr>
+                            </table>
+
+                            <!-- Espacio -->
+                            <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="width:100%; border-collapse:collapse;">
+                                <tr>
+                                    <td height="10" style="font-size:0; line-height:10px;">&nbsp;</td>
+                                </tr>
+                            </table>
+
+                            <!-- Producto 2 -->
+                            <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" bgcolor="#F5F8F0" style="width:100%; background-color:#F5F8F0; border-collapse:collapse;">
+                                <tr>
+                                    <td width="5" bgcolor="#078233" style="width:5px; background-color:#078233;">&nbsp;</td>
+                                    <td style="padding:17px 18px;">
+                                        <p style="margin:0 0 5px 0; color:#17452B; font-family:Arial, Helvetica, sans-serif; font-size:16px; font-weight:bold; line-height:22px;">
+                                            Trigos y maíces
+                                        </p>
+                                        <p style="margin:0; color:#626A5D; font-family:Arial, Helvetica, sans-serif; font-size:13px; line-height:21px;">
+                                            Abastecimiento de productos esenciales para el sector alimentario.
+                                        </p>
+                                    </td>
+                                </tr>
+                            </table>
+
+                            <!-- Espacio -->
+                            <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="width:100%; border-collapse:collapse;">
+                                <tr>
+                                    <td height="10" style="font-size:0; line-height:10px;">&nbsp;</td>
+                                </tr>
+                            </table>
+
+                            <!-- Producto 3 -->
+                            <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" bgcolor="#F5F8F0" style="width:100%; background-color:#F5F8F0; border-collapse:collapse;">
+                                <tr>
+                                    <td width="5" bgcolor="#F39200" style="width:5px; background-color:#F39200;">&nbsp;</td>
+                                    <td style="padding:17px 18px;">
+                                        <p style="margin:0 0 5px 0; color:#17452B; font-family:Arial, Helvetica, sans-serif; font-size:16px; font-weight:bold; line-height:22px;">
+                                            Frutas secas
+                                        </p>
+                                        <p style="margin:0; color:#626A5D; font-family:Arial, Helvetica, sans-serif; font-size:13px; line-height:21px;">
+                                            Productos seleccionados para satisfacer distintas necesidades comerciales.
+                                        </p>
+                                    </td>
+                                </tr>
+                            </table>
+
+                            <!-- Espacio -->
+                            <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="width:100%; border-collapse:collapse;">
+                                <tr>
+                                    <td height="10" style="font-size:0; line-height:10px;">&nbsp;</td>
+                                </tr>
+                            </table>
+
+                            <!-- Producto 4 -->
+                            <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" bgcolor="#F5F8F0" style="width:100%; background-color:#F5F8F0; border-collapse:collapse;">
+                                <tr>
+                                    <td width="5" bgcolor="#96BD20" style="width:5px; background-color:#96BD20;">&nbsp;</td>
+                                    <td style="padding:17px 18px;">
+                                        <p style="margin:0 0 5px 0; color:#17452B; font-family:Arial, Helvetica, sans-serif; font-size:16px; font-weight:bold; line-height:22px;">
+                                            Chiles secos y especias
+                                        </p>
+                                        <p style="margin:0; color:#626A5D; font-family:Arial, Helvetica, sans-serif; font-size:13px; line-height:21px;">
+                                            Variedad de productos para el comercio y la industria alimentaria.
+                                        </p>
+                                    </td>
+                                </tr>
+                            </table>
+
+                        </td>
+                    </tr>
+
+                    <!-- Llamada a la acción -->
+                    <tr>
+                        <td align="center" bgcolor="#EDF4DF" style="background-color:#EDF4DF; padding:35px 28px; border-top:1px solid #E1E9D3; border-bottom:1px solid #E1E9D3;">
+
+                            <h2 style="margin:0 0 12px 0; color:#17452B; font-family:Arial, Helvetica, sans-serif; font-size:24px; font-weight:bold; line-height:32px;">
+                                Hagamos negocios juntos
+                            </h2>
+
+                            <p style="margin:0 0 24px 0; color:#53634A; font-family:Arial, Helvetica, sans-serif; font-size:15px; line-height:24px;">
+                                Conoce nuestra oferta de productos y solicita una cotización personalizada.
+                            </p>
+
+                            <!-- Botón compatible con clientes de correo -->
+                            <table role="presentation" cellpadding="0" cellspacing="0" border="0" align="center" style="border-collapse:separate;">
+                                <tr>
+                                    <td align="center" bgcolor="#078233" style="background-color:#078233; border-radius:5px; mso-padding-alt:16px 30px;">
+                                        <a href="mailto:contacto@grupoagrocompost.com?subject=Solicitud%20de%20cotizaci%C3%B3n" style="display:inline-block; padding:16px 30px; border:1px solid #078233; border-radius:5px; color:#FFFFFF; font-family:Arial, Helvetica, sans-serif; font-size:15px; font-weight:bold; line-height:20px; text-decoration:none; mso-padding-alt:0;">
+                                            Solicitar cotización
+                                        </a>
+                                    </td>
+                                </tr>
+                            </table>
+
+                            <p style="margin:20px 0 0 0; font-family:Arial, Helvetica, sans-serif; font-size:13px; line-height:20px;">
+                                <a href="https://grupoagrocompost.com/" target="_blank" style="color:#17452B; font-weight:bold; text-decoration:underline;">
+                                    Visitar nuestro sitio web
+                                </a>
+                            </p>
+
+                        </td>
+                    </tr>
+
+                    <!-- Despedida -->
+                    <tr>
+                        <td align="left" style="padding:30px 32px 35px 32px; font-family:Arial, Helvetica, sans-serif;">
+
+                            <p style="margin:0 0 8px 0; color:#454A42; font-size:14px; line-height:23px;">
+                                Atentamente,
+                            </p>
+
+                            <p style="margin:0 0 4px 0; color:#17452B; font-size:17px; font-weight:bold; line-height:25px;">
+                                Grupo Agrocompost
+                            </p>
+
+                            <p style="margin:0; color:#078233; font-size:13px; line-height:22px;">
+                                Departamento Comercial
+                            </p>
+
+                        </td>
+                    </tr>
+
+                    <!-- Franja inferior -->
+                    <tr>
+                        <td style="padding:0;">
+                            <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="width:100%; border-collapse:collapse;">
+                                <tr>
+                                    <td width="70%" height="4" bgcolor="#96BD20" style="background-color:#96BD20; font-size:0; line-height:4px;">&nbsp;</td>
+                                    <td width="30%" height="4" bgcolor="#F39200" style="background-color:#F39200; font-size:0; line-height:4px;">&nbsp;</td>
+                                </tr>
+                            </table>
+                        </td>
+                    </tr>
+
+                    <!-- Pie de correo -->
+                    <tr>
+                        <td align="center" bgcolor="#17452B" style="background-color:#17452B; padding:35px 25px;">
+
+                            <p style="margin:0 0 5px 0; color:#FFFFFF; font-family:Arial, Helvetica, sans-serif; font-size:19px; font-weight:bold; line-height:26px; letter-spacing:1px;">
+                                GRUPO AGROCOMPOST
+                            </p>
+
+                            <p style="margin:0 0 22px 0; color:#B5D64C; font-family:Arial, Helvetica, sans-serif; font-size:11px; line-height:18px; letter-spacing:2px;">
+                                CALIDAD &bull; CONFIANZA &bull; SERVICIO
+                            </p>
+
+                            <p style="margin:0 0 15px 0; color:#DEE8D7; font-family:Arial, Helvetica, sans-serif; font-size:12px; line-height:21px;">
+                                Pablo Villaseñor 128<br>
+                                Colonia Arcos Vallarta, C.P. 44130<br>
+                                Guadalajara, Jalisco, México.
+                            </p>
+
+                            <p style="margin:0 0 7px 0; font-family:Arial, Helvetica, sans-serif; font-size:12px; line-height:20px; word-break:break-word;">
+                                <a href="mailto:contacto@grupoagrocompost.com" style="color:#FFFFFF; text-decoration:none;">
+                                    contacto@grupoagrocompost.com
+                                </a>
+                            </p>
+
+                            <p style="margin:0; font-family:Arial, Helvetica, sans-serif; font-size:12px; line-height:20px;">
+                                <a href="https://grupoagrocompost.com/" target="_blank" style="color:#B5D64C; text-decoration:none;">
+                                    www.grupoagrocompost.com
+                                </a>
+                            </p>
+
+                            <!-- Separador del pie -->
+                            <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="width:100%; border-collapse:collapse;">
+                                <tr>
+                                    <td height="24" style="font-size:0; line-height:24px;">&nbsp;</td>
+                                </tr>
+                                <tr>
+                                    <td height="1" bgcolor="#41664C" style="background-color:#41664C; font-size:0; line-height:1px;">&nbsp;</td>
+                                </tr>
+                                <tr>
+                                    <td height="24" style="font-size:0; line-height:24px;">&nbsp;</td>
+                                </tr>
+                            </table>
+
+                            <p style="margin:0; color:#B4C8AD; font-family:Arial, Helvetica, sans-serif; font-size:11px; line-height:19px;">
+                                &copy; 2026 Grupo Agrocompost.<br>
+                                Todos los derechos reservados.
+                            </p>
+
+                        </td>
+                    </tr>
+
+                </table>
+
+                <!--[if mso]>
+                        </td>
+                    </tr>
+                </table>
+                <![endif]-->
+
+                <!-- Información complementaria -->
+                <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="width:100%; max-width:600px; border-collapse:collapse;">
+                    <tr>
+                        <td align="center" style="padding:22px 20px 10px 20px;">
+
+                            <p style="margin:0 0 10px 0; color:#858C80; font-family:Arial, Helvetica, sans-serif; font-size:11px; line-height:18px;">
+                                Este mensaje es una comunicación comercial de Grupo Agrocompost.
+                            </p>
+
+                            <p style="margin:0; color:#858C80; font-family:Arial, Helvetica, sans-serif; font-size:11px; line-height:18px;">
+                                Si no deseas recibir futuras comunicaciones, puedes
+                                <a href="mailto:contacto@grupoagrocompost.com?subject=Solicitud%20de%20baja%20de%20comunicaciones" style="color:#53634A; text-decoration:underline;">
+                                    solicitar tu baja
+                                </a>.
+                            </p>
+
+                        </td>
+                    </tr>
+                </table>
+
+            </td>
+        </tr>
+    </table>
+
+</body>
+</html>
+HTML;
+}
