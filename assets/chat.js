@@ -142,6 +142,7 @@
 
     function createRecordLink(target) {
         const link = document.createElement('a');
+        link.className = 'button action';
         link.textContent = target.includes('_pdf') ? 'Abrir PDF' : target.includes('_xml') ? 'Abrir XML' : 'Ver registro';
         if (embedded) {
             const query = new URLSearchParams(target);

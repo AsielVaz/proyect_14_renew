@@ -1,0 +1,233 @@
+/* Excepciones de los módulos que aún usan colores fijos en app.css. */
+:root[data-theme="dark"] {
+    --surface-inset: #1c1c1e;
+    --brand-gradient: linear-gradient(120deg, var(--color-surface), var(--color-primary-soft));
+
+    body {
+        background: radial-gradient(65rem 30rem at 79% -8%, rgb(245 102 0 / 6%), transparent 64%), var(--color-page);
+    }
+
+    main::before { opacity: .45; }
+    .topbar .eyebrow { color: var(--color-label); }
+    .dashboard-summary .summary-status { color: var(--color-success); }
+    .calculator-form input, .statistics-filters input, .statistics-filters select,
+    .banking-editor-card input, .banking-editor-search input { border-color: var(--color-border-control); }
+    .skip-link { color: var(--color-page); }
+    .panel { border-color: var(--color-border); box-shadow: var(--shadow-panel); }
+    .calculator-shortcut { border-color: var(--color-border); }
+    .sidebar {
+        border-color: var(--color-border);
+        background:
+            radial-gradient(26rem 18rem at 55% 108%, rgb(245 102 0 / 22%), transparent 60%),
+            linear-gradient(160deg, #191819, #211e1e);
+    }
+
+    .main-nav > .active,
+    .catalog-menu[open] > summary,
+    .wallet-filter.is-active {
+        background: var(--color-primary);
+        color: var(--color-page);
+        box-shadow: var(--shadow-primary);
+    }
+
+    .wallet-filter.is-active span,
+    .notifier-recipient.is-selected .notifier-check { color: var(--color-page); }
+
+    .summary-icon, .invoice-email-icon, .capture-section-icon {
+        background: var(--color-primary-soft);
+        color: var(--color-primary);
+    }
+
+    /* Panel principal y carteras */
+    .dashboard-summary .summary-card:where(:not(.summary-card-primary, .is-warning, :hover)),
+    .wallet-card:where(:not(.is-negative, :hover)) { border-color: var(--color-border); }
+    .wallet-panel { background: var(--surface-inset); }
+    .wallet-panel .panel-heading.wallet-heading {
+        border-color: var(--color-border);
+        background: var(--brand-gradient);
+    }
+
+    .wallet-toolbar, .global-search-trigger { background: var(--color-surface); }
+    .wallet-search input { max-width: 100%; }
+    .wallet-avatar { color: color-mix(in srgb, var(--wallet-accent) 35%, var(--color-text)); }
+    .wallet-balance-refresh.is-success { color: var(--color-success); }
+    .wallet-balance-refresh.is-error { color: var(--color-danger); }
+    .group-output-account { color: color-mix(in srgb, var(--group-accent) 30%, var(--color-text)); }
+    .group-detail-identity > span { background: color-mix(in srgb, var(--group-accent) 40%, var(--color-page)); }
+    .group-wallet-avatar { background: color-mix(in srgb, var(--wallet-accent) 40%, var(--color-page)); }
+
+    /* Menús, buscador y listas desplegables */
+    .global-search-backdrop { background: var(--glass-overlay); }
+    .global-search-dialog, .record-context-menu, .search-select-menu {
+        border-color: var(--glass-border);
+        background: var(--glass-background-strong);
+        box-shadow: var(--glass-shadow);
+    }
+
+    .global-search-form input { background: var(--surface-inset); }
+    .search-select-trigger:disabled, .search-select.is-disabled .search-select-trigger,
+    .search-select-option:disabled, .search-select-option[aria-disabled="true"] {
+        background: var(--color-surface-subtle);
+        color: var(--color-muted);
+    }
+
+    .global-search-result.is-invoices .global-search-result-badge,
+    .global-search-related-heading span, .global-search-related-item:is(:hover, :focus-visible) {
+        color: #dec4ff;
+        background: #47335b;
+    }
+
+    .global-search-related { background: #30283a; border-color: #9369bb; }
+    .global-search-related-heading { color: #dec4ff; }
+    .global-search-result.is-captures .global-search-result-badge { background: #123c45; color: #88dfef; }
+
+    /* Estados de operaciones, validación e importación */
+    .global-search-result.is-complements .global-search-result-badge,
+    .fondeadora-status-badge.is-ok, .transfer-route-summary.is-ready,
+    .manual-email-steps .is-done, .manual-email-status[data-type="success"], .manual-email-result {
+        background: var(--color-success-bg);
+        border-color: #387857;
+        color: var(--color-success);
+    }
+
+    .fondeadora-status-badge.is-error, .invoice-import-status[data-type="error"],
+    .transfer-route-summary.has-error, .manual-email-status[data-type="error"] {
+        background: var(--color-danger-bg);
+        border-color: #a4525a;
+        color: var(--color-danger-dark);
+    }
+
+    .fondeadora-mailbox-status.is-warning, .manual-email-result:is([data-type="error"], [data-type="partial"], [data-type="unknown"]) {
+        background: var(--color-warning-bg);
+        border-color: #966634;
+        color: var(--color-warning);
+    }
+
+    .transfer-destination-card { border-color: #387857; }
+    .transfer-route-summary { background: var(--color-surface-subtle); }
+    .transfer-summary-icon { background: var(--color-surface); }
+    .transfer-route-summary.is-ready .transfer-summary-icon { color: var(--color-page); }
+    .transfer-route-summary.is-ready strong { color: var(--color-success); }
+    .stp-document-links .stp-document-button { border-color: var(--color-border-control); }
+    .stp-document-button--s14 { background: #e4e8ed; }
+    .capture-commission-summary, .company-module .report-intro { background: var(--brand-gradient); }
+    .capture-commission-kpis > div { background: var(--color-surface); }
+
+    /* Correo y cotizaciones. Las vistas previas muestran el documento original. */
+    .manual-preview-frame iframe, .capture-preview { color-scheme: light; }
+    .manual-mail-dialog, .manual-file-drop, .manual-email-steps span {
+        background: var(--color-surface);
+        border-color: var(--color-border-control);
+        color: var(--color-text);
+    }
+
+    .manual-email-editor, .manual-preview-frame { border-color: var(--color-border); }
+    .manual-email-steps li, .manual-email-status, .manual-email-section, .manual-preview-frame > span,
+    .manual-review-summary > div, .manual-concepts-table tfoot td, .invoice-email-document, .invoice-email-sender {
+        background: var(--color-surface-subtle);
+        border-color: var(--color-border);
+        color: var(--color-text-secondary);
+    }
+
+    .manual-email-section > legend, .manual-email-legend-row legend, .manual-review-summary dd { color: var(--color-text); }
+    .manual-email-section .field small, .manual-file-drop small, .manual-review-summary dt, .manual-file-list { color: var(--color-muted); }
+    .manual-email-steps .is-active, .manual-quote-option {
+        background: var(--color-primary-soft);
+        border-color: var(--color-primary-border);
+        color: var(--color-label);
+    }
+
+    .manual-email-steps .is-active span { color: var(--color-page); background: var(--color-primary); }
+    .manual-email-steps .is-done span { color: var(--color-page); background: var(--color-success); }
+    .manual-remove-concept, .manual-modal-close { color: var(--color-danger); border-color: var(--color-danger); }
+
+    /* El directorio y el detalle de empresas tienen paletas propias. */
+    .company-directory-module {
+        --directory-background: var(--color-page);
+        --directory-surface: var(--color-surface);
+        --directory-surface-secondary: var(--color-surface-subtle);
+        --directory-primary: var(--color-primary);
+        --directory-primary-hover: var(--color-primary-dark);
+        --directory-primary-soft: var(--color-primary-soft);
+        --directory-text: var(--color-text);
+        --directory-secondary: var(--color-text-secondary);
+        --directory-muted: var(--color-muted);
+        --directory-border: var(--color-border);
+        --directory-success: var(--color-success);
+        --directory-success-bg: var(--color-success-bg);
+    }
+
+    .company-detail-module {
+        --company-detail-bg: var(--color-page);
+        --company-detail-surface: var(--color-surface);
+        --company-detail-soft: var(--color-surface-subtle);
+        --company-detail-primary: var(--color-primary);
+        --company-detail-primary-hover: var(--color-primary-dark);
+        --company-detail-primary-soft: var(--color-primary-soft);
+        --company-detail-text: var(--color-text);
+        --company-detail-secondary: var(--color-text-secondary);
+        --company-detail-muted: var(--color-muted);
+        --company-detail-border: var(--color-border);
+    }
+
+    .company-directory-shell, .company-pagination { background: var(--surface-inset); border-color: var(--color-border); }
+    .company-directory-icon, .company-kpi.is-featured, .company-detail-kpis article.is-featured {
+        background: var(--brand-gradient);
+        border-color: var(--color-primary-border);
+    }
+
+    .company-search-field, .company-select-field, .company-view-switch, .company-pagination select {
+        border-color: var(--color-border-control);
+    }
+
+    .company-search-field:focus-within, .company-select-field:focus-within { border-color: var(--color-primary-focus); }
+    .company-select-field:has(.search-select)::after { display: none; }
+    .company-select-field .search-select-trigger { border-color: transparent; }
+    .company-directory-shell :focus-visible, .company-detail-shell a:focus-visible { outline-color: var(--color-primary-focus); }
+    .company-card-metrics, .company-list-table th, .company-account-bank, .company-bank-empty {
+        border-color: var(--color-border);
+        background: var(--color-surface-subtle);
+        color: var(--color-text-secondary);
+    }
+
+    .company-directory-shell .company-card-media,
+    .company-detail-shell .company-identity-logo,
+    .company-bank-logo {
+        background: var(--color-surface-subtle);
+        border-color: var(--color-border);
+        color: var(--color-text);
+    }
+
+    /* Una base neutra mantiene legibles los logotipos transparentes de terceros. */
+    img[data-company-logo]:not([hidden]) { background: #f3f2ef; }
+    .company-id-badge { color: var(--color-label); }
+    .company-account-metrics dt svg { color: var(--color-muted); }
+    .company-list-table tbody tr:hover { background: var(--color-surface-hover); }
+    .company-empty, .company-pagination select, .company-page-link:not(.is-active),
+    .company-bank-nav a:not(.is-primary), .company-detail-shell .company-account-card { background: var(--color-surface); }
+    .company-empty { border-color: var(--color-border-control); }
+    .company-detail-shell .company-account-actions a:not(.is-primary) {
+        border-color: var(--color-primary-border);
+        background: var(--color-primary-soft);
+    }
+
+    .company-primary-action, .company-page-link.is-active, .company-bank-nav a.is-primary,
+    .company-detail-shell .company-account-actions a.is-primary { color: var(--color-page); }
+
+    /* Leyendas, ejes y herramientas que ApexCharts genera con estilos propios. */
+    .statistics-chart-plot .apexcharts-text, .statistics-chart-plot .apexcharts-menu-icon svg {
+        fill: var(--color-text-secondary);
+    }
+
+    .statistics-chart-plot .apexcharts-legend-text { color: var(--color-text-secondary) !important; }
+    .statistics-chart-plot .apexcharts-gridline { stroke: var(--color-border); }
+    .statistics-chart-plot .apexcharts-menu, .statistics-chart-plot .apexcharts-tooltip,
+    .statistics-chart-plot .apexcharts-tooltip-title, .statistics-chart-plot .apexcharts-xaxistooltip {
+        color: var(--color-text);
+        border-color: var(--color-border);
+        background: var(--color-surface-subtle);
+        box-shadow: var(--shadow-card);
+    }
+
+    .statistics-chart-plot .apexcharts-menu-item:hover { background: var(--color-primary-soft); }
+}

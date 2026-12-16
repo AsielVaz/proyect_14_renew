@@ -58,6 +58,7 @@ if ($terms !== []) {
     <meta name="robots" content="noindex, nofollow, noarchive">
     <title>Wiki · Sistema 14</title>
     <link rel="icon" href="<?= e(app_url('assets/favicon.ico')) ?>">
+    <script src="<?= e(app_url(versioned_asset('assets/theme.js'))) ?>"></script>
     <link rel="stylesheet" href="<?= e(app_url(versioned_asset('assets/theme.css'))) ?>">
     <link rel="stylesheet" href="<?= e(app_url(versioned_asset('assets/wiki.css'))) ?>">
 </head>
@@ -65,7 +66,7 @@ if ($terms !== []) {
     <a class="wiki-skip" href="#contenido">Ir al contenido</a>
     <header class="wiki-bar">
         <div class="wiki-bar-inner">
-            <div class="wiki-brand"><img src="<?= e(app_url('assets/logo-s14.png')) ?>" alt=""> <span>Sistema 14</span></div>
+            <div class="wiki-brand"><span class="s14-mark"><img src="<?= e(app_url('assets/logo-s14.png')) ?>" alt=""></span> <span>Sistema 14</span></div>
             <a href="<?= e(app_url('/')) ?>">Ir al sistema</a>
         </div>
     </header>

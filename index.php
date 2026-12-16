@@ -1409,16 +1409,18 @@ $passkeys = $securityModule ? passkey_repository()->publicCredentialsForUser(cur
     <link rel="icon" type="image/png" sizes="32x32" href="assets/favicon-32.png?v=20261119">
     <link rel="apple-touch-icon" sizes="180x180" href="assets/apple-touch-icon.png?v=20261119">
     <title><?= e($devModule ? $xmlImportLabel : ($securityModule ? 'Llaves de acceso' : ($statistic['label'] ?? ($groupModule ? ($groupData['nombre'] ?? 'Grupos') : ($companyModule ? ($companyData['razon'] ?? 'Empresas') : ($complementModule ? ($complementView === 'create' ? 'Nuevo complemento de pago' : ($complementView === 'detail' ? 'Facturas asociadas al complemento' : 'Complementos de pago')) : ($invoiceModule ? ($invoiceView === 'create' ? 'Crear factura' : ($invoiceView === 'complements' ? 'Complementos asociados' : 'Facturas')) : ($catalog['label'] ?? $report['label'] ?? $movement['label'] ?? 'Sistema 14')))))))) ?> · Sistema 14</title>
-    <!-- theme.css contiene todos los tokens visuales; app.css define componentes. -->
-    <link rel="stylesheet" href="assets/theme.css">
+    <!-- Restaurar el tema antes de mostrar los componentes. -->
+    <script src="<?= e(versioned_asset('assets/theme.js')) ?>"></script>
+    <link rel="stylesheet" href="<?= e(versioned_asset('assets/theme.css')) ?>">
     <link rel="stylesheet" href="<?= e(versioned_asset('assets/app.css')) ?>">
     <link rel="stylesheet" href="<?= e(versioned_asset('assets/chat.css')) ?>">
+    <link rel="stylesheet" href="<?= e(versioned_asset('assets/dark.css')) ?>" media="screen">
 </head>
 <body class="<?= $companyModule ? 'company-module' : '' ?><?= $companyView === 'list' ? ' company-directory-module' : '' ?><?= $companyView === 'detail' ? ' company-detail-module' : '' ?>">
 <a class="skip-link" href="#main-content">Saltar al contenido</a>
 <aside class="sidebar" id="s14-sidebar">
     <div class="sidebar-brand-row">
-        <a class="brand" href="./" aria-label="Ir al panel principal de Sistema 14"><img src="assets/logo-s14.png" alt="Sistema 14"></a>
+        <a class="brand" href="./" aria-label="Ir al panel principal de Sistema 14"><span class="s14-mark"><img src="assets/logo-s14.png" alt="Sistema 14"></span></a>
         <button class="mobile-menu-toggle" type="button" aria-controls="s14-sidebar" aria-expanded="false" aria-label="Abrir menú principal">
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg>
         </button>
@@ -1537,7 +1539,15 @@ $passkeys = $securityModule ? passkey_repository()->publicCredentialsForUser(cur
             <button type="submit"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 5H5v14h5m4-3 4-4-4-4m4 4H9"/></svg>Cerrar sesión</button>
         </form>
     </div>
-    <p class="phase">Sistema 14 · PHP <?= e(PHP_MAJOR_VERSION . '.' . PHP_MINOR_VERSION) ?></p>
+    <p class="phase">
+        <span>Sistema 14 · PHP <?= e(PHP_MAJOR_VERSION . '.' . PHP_MINOR_VERSION) ?></span>
+        <button type="button" class="theme-switch" role="switch" aria-label="Modo oscuro" aria-checked="false" data-theme-switch hidden>
+            <span class="theme-track" aria-hidden="true">
+                <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5"/></svg>
+                <svg viewBox="0 0 24 24"><path d="M20.5 14A9 9 0 0 1 10 3.5 9 9 0 1 0 20.5 14Z"/></svg>
+            </span>
+        </button>
+    </p>
 </aside>
 
 <main id="main-content">
@@ -1609,7 +1619,7 @@ $passkeys = $securityModule ? passkey_repository()->publicCredentialsForUser(cur
         <?php require APP_ROOT . '/views/passkeys.php'; ?>
     <?php elseif ($groupModule): ?>
         <?php if ($groupError): ?>
-            <section class="panel"><div class="empty"><strong>No se pudo abrir el módulo de grupos.</strong><br><?= e($groupError) ?><br><a href="?groups=list">Volver a grupos</a></div></section>
+            <section class="panel"><div class="empty"><strong>No se pudo abrir el módulo de grupos.</strong><br><?= e($groupError) ?><br><a class="button action" href="?groups=list">Volver a grupos</a></div></section>
         <?php elseif ($groupView === 'list'): ?>
             <?php
             $groupsBalance = array_sum(array_map(static fn (array $group): float => (float) $group['saldo'], $groupRows));
@@ -1633,7 +1643,7 @@ $passkeys = $securityModule ? passkey_repository()->publicCredentialsForUser(cur
                                 <?php if (count($group['integrantes']) > 5): ?><span class="group-member-more">+<?= count($group['integrantes']) - 5 ?></span><?php endif; ?>
                                 <?php if ($group['integrantes'] === []): ?><small>Sin carteras activas</small><?php endif; ?>
                             </div>
-                            <footer><a href="?groups=detail&amp;id=<?= e($group['id']) ?>">Ver carteras <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M4 10h12m0 0-4-4m4 4-4 4"/></svg></a></footer>
+                            <footer><a class="button action" href="?groups=detail&amp;id=<?= e($group['id']) ?>">Ver carteras <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M4 10h12m0 0-4-4m4 4-4 4"/></svg></a></footer>
                         </article>
                     <?php endforeach; ?>
                     <?php if ($groupRows === []): ?><p class="empty">No hay grupos configurados.</p><?php endif; ?>
@@ -1642,7 +1652,7 @@ $passkeys = $securityModule ? passkey_repository()->publicCredentialsForUser(cur
         <?php else: ?>
             <?php $groupAccent = (string) $groupData['color']; ?>
             <section class="group-detail" style="--group-accent: <?= e($groupAccent) ?>">
-                <a class="group-back" href="?groups=list">← Volver a grupos</a>
+                <a class="button action group-back" href="?groups=list">← Volver a grupos</a>
                 <header class="group-detail-hero">
                     <div class="group-detail-identity"><span>#<?= e($groupData['id']) ?></span><div><h2><?= e($groupData['nombre']) ?></h2><p><?= number_format((int) $groupData['carteras']) ?> carteras asociadas · Salida <?= e($groupData['cuenta_salida_nombre']) ?></p></div></div>
                     <div class="group-detail-balance"><span>Saldo total del grupo</span><strong><?= e(report_value($groupData['saldo'], 'money')) ?></strong></div>
@@ -1660,7 +1670,7 @@ $passkeys = $securityModule ? passkey_repository()->publicCredentialsForUser(cur
                             <header><span class="group-wallet-avatar"><?= e(mb_strtoupper(mb_substr((string) $wallet['nombre'], 0, 1))) ?></span><div><h3><?= e($wallet['nombre']) ?></h3><small><?= e($wallet['clave_corta'] ?: 'Sin clave corta') ?> · #<?= e($wallet['id']) ?></small></div><?php if ((int) $wallet['lidera'] === 1): ?><span class="group-leader-badge">Líder</span><?php endif; ?></header>
                             <div class="group-wallet-balance"><span>Saldo acreditable</span><strong><?= e(report_value($wallet['saldo'], 'money')) ?></strong></div>
                             <dl><div><dt>Mov. pendientes</dt><dd><?= number_format((int) $wallet['movimientos_pend']) ?> · <?= e(report_value($wallet['dinero_sin_fact'], 'money')) ?></dd></div><div><dt>Cheques pendientes</dt><dd><?= number_format((int) $wallet['cheques_pend']) ?> · <?= e(report_value($wallet['cheques_pend_dinero'], 'money')) ?></dd></div><div><dt>Facturas sin pago</dt><dd><?= number_format((int) $wallet['facturas_sin_pago']) ?></dd></div></dl>
-                            <footer><small><?= $wallet['ultima_act'] ? 'Actualizado ' . e(display_date($wallet['ultima_act'], true)) : 'Sin fecha de actualización' ?></small><a href="?movement=cartera&amp;client=<?= e($wallet['id']) ?>">Ver movimientos</a></footer>
+                            <footer><small><?= $wallet['ultima_act'] ? 'Actualizado ' . e(display_date($wallet['ultima_act'], true)) : 'Sin fecha de actualización' ?></small><a class="button action" href="?movement=cartera&amp;client=<?= e($wallet['id']) ?>">Ver movimientos</a></footer>
                         </article>
                     <?php endforeach; ?>
                     <?php if ($groupData['wallets'] === []): ?><p class="empty">Este grupo no tiene carteras activas disponibles.</p><?php endif; ?>
@@ -1669,7 +1679,7 @@ $passkeys = $securityModule ? passkey_repository()->publicCredentialsForUser(cur
         <?php endif; ?>
     <?php elseif ($companyModule): ?>
         <?php if ($companyError): ?>
-            <section class="panel"><div class="empty"><strong>No se pudo abrir el panel.</strong><br><?= e($companyError) ?><br><a href="?companies=list">Volver a empresas</a></div></section>
+            <section class="panel"><div class="empty"><strong>No se pudo abrir el panel.</strong><br><?= e($companyError) ?><br><a class="button action" href="?companies=list">Volver a empresas</a></div></section>
         <?php elseif ($companyView === 'list'): ?>
             <?php
             $companyStats = $companyResult['stats'] ?? [];
@@ -1738,11 +1748,11 @@ $passkeys = $securityModule ? passkey_repository()->publicCredentialsForUser(cur
                     </div>
                     <div class="company-list-wrap" data-company-view-panel="list" hidden>
                         <table class="company-list-table"><thead><tr><th>Empresa</th><th>RFC</th><th>ID</th><th>Cuentas</th><th>Capturas</th><th>Movimientos</th><th>Estado</th><th><span class="sr-only">Acciones</span></th></tr></thead><tbody>
-                        <?php foreach ($companyResult['rows'] as $item): ?><tr><td><strong><?= e($item['razon']) ?></strong></td><td><?= e($item['rfc'] ?: 'No registrado') ?></td><td>#<?= e($item['id']) ?></td><td><?= number_format((int) $item['cuentas']) ?></td><td><?= number_format((int) $item['capturas']) ?></td><td><?= number_format((int) $item['movimientos']) ?></td><td><span class="company-status"><i aria-hidden="true"></i>Activa</span></td><td><a href="?companies=detail&amp;id=<?= e($item['id']) ?>">Ver panel <span aria-hidden="true">→</span></a></td></tr><?php endforeach; ?>
+                        <?php foreach ($companyResult['rows'] as $item): ?><tr><td><strong><?= e($item['razon']) ?></strong></td><td><?= e($item['rfc'] ?: 'No registrado') ?></td><td>#<?= e($item['id']) ?></td><td><?= number_format((int) $item['cuentas']) ?></td><td><?= number_format((int) $item['capturas']) ?></td><td><?= number_format((int) $item['movimientos']) ?></td><td><span class="company-status"><i aria-hidden="true"></i>Activa</span></td><td><a class="button action" href="?companies=detail&amp;id=<?= e($item['id']) ?>">Ver panel <span aria-hidden="true">→</span></a></td></tr><?php endforeach; ?>
                         </tbody></table>
                     </div>
                 <?php else: ?>
-                    <div class="company-empty"><span aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="6"/><path d="m16 16 4 4"/></svg></span><strong>No encontramos empresas</strong><p>Prueba con otra razón social, RFC o ID.</p><a href="?companies=list">Limpiar búsqueda</a></div>
+                    <div class="company-empty"><span aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="6"/><path d="m16 16 4 4"/></svg></span><strong>No encontramos empresas</strong><p>Prueba con otra razón social, RFC o ID.</p><a class="button action" href="?companies=list">Limpiar búsqueda</a></div>
                 <?php endif; ?>
 
                 <footer class="company-pagination">
@@ -1775,8 +1785,8 @@ $passkeys = $securityModule ? passkey_repository()->publicCredentialsForUser(cur
                 </header>
 
                 <section class="company-detail-kpis" aria-label="Resumen de la empresa">
-                    <article class="is-featured"><span class="company-detail-kpi-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M6 3h9l4 4v14H6V3Zm9 0v5h5M9 12h7m-7 4h7"/></svg></span><div><span>Capturas</span><strong><?= number_format((int) ($companySummary['capturas'] ?? 0)) ?></strong><a href="?companies=captures&amp;id=<?= e($companyData['id']) ?>">Consultar <b aria-hidden="true">→</b></a></div></article>
-                    <article><span class="company-detail-kpi-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M4 7h15m0 0-3-3m3 3-3 3M20 17H5m0 0 3 3m-3-3 3-3"/></svg></span><div><span>Movimientos</span><strong><?= number_format((int) ($companySummary['movimientos'] ?? 0)) ?></strong><a href="?companies=movements&amp;id=<?= e($companyData['id']) ?>">Consultar <b aria-hidden="true">→</b></a></div></article>
+                    <article class="is-featured"><span class="company-detail-kpi-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M6 3h9l4 4v14H6V3Zm9 0v5h5M9 12h7m-7 4h7"/></svg></span><div><span>Capturas</span><strong><?= number_format((int) ($companySummary['capturas'] ?? 0)) ?></strong><a class="button action" href="?companies=captures&amp;id=<?= e($companyData['id']) ?>">Consultar <b aria-hidden="true">→</b></a></div></article>
+                    <article><span class="company-detail-kpi-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M4 7h15m0 0-3-3m3 3-3 3M20 17H5m0 0 3 3m-3-3 3-3"/></svg></span><div><span>Movimientos</span><strong><?= number_format((int) ($companySummary['movimientos'] ?? 0)) ?></strong><a class="button action" href="?companies=movements&amp;id=<?= e($companyData['id']) ?>">Consultar <b aria-hidden="true">→</b></a></div></article>
                     <article><span class="company-detail-kpi-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M6 3h9l4 4v14H6V3Zm9 0v5h5M9 12h7m-7 4h7"/><path d="m10 18 2 2 4-4"/></svg></span><div><span>Por facturar</span><strong><?= number_format((int) ($companySummary['pendientes'] ?? 0)) ?></strong><small>Movimientos no retirados</small></div></article>
                     <article><span class="company-detail-kpi-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><ellipse cx="12" cy="6" rx="7" ry="3"/><path d="M5 6v5c0 1.7 3.1 3 7 3s7-1.3 7-3V6M5 11v5c0 1.7 3.1 3 7 3s7-1.3 7-3v-5"/></svg></span><div><span>Depósitos sin facturar</span><strong><?= e(report_value($companySummary['sin_facturar'] ?? 0, 'money')) ?></strong><small>Importe acumulado</small></div></article>
                 </section>
@@ -1860,7 +1870,7 @@ $passkeys = $securityModule ? passkey_repository()->publicCredentialsForUser(cur
                 </tr></thead><tbody>
                     <?php foreach ($companyResult['rows'] ?? [] as $row): ?><tr>
                         <?php if ($isCaptures): ?>
-                            <td><span class="movement-cell-main">#<?= e($row['id']) ?></span></td><td><?= e(display_date(trim((string) ($row['fecha'] . ' ' . $row['hora'])), true)) ?></td><td><span class="movement-cell-main"><?= e($row['nombre_corto'] ?: ('Cuenta #' . $row['cuenta_id'])) ?></span><span class="movement-cell-secondary"><?= e(($row['banco'] ?: 'Banco no identificado') . ' · ' . ($row['moneda'] ?: 'MXN')) ?></span></td><td><?= number_format((int) $row['movimientos']) ?></td><td><?= e(report_value($row['depositos'], 'money')) ?></td><td><?= e(report_value($row['retiros'], 'money')) ?></td><td><a href="?companies=capture&amp;id=<?= e($companyData['id']) ?>&amp;capture_id=<?= e($row['id']) ?>">Ver detalle</a></td>
+                            <td><span class="movement-cell-main">#<?= e($row['id']) ?></span></td><td><?= e(display_date(trim((string) ($row['fecha'] . ' ' . $row['hora'])), true)) ?></td><td><span class="movement-cell-main"><?= e($row['nombre_corto'] ?: ('Cuenta #' . $row['cuenta_id'])) ?></span><span class="movement-cell-secondary"><?= e(($row['banco'] ?: 'Banco no identificado') . ' · ' . ($row['moneda'] ?: 'MXN')) ?></span></td><td><?= number_format((int) $row['movimientos']) ?></td><td><?= e(report_value($row['depositos'], 'money')) ?></td><td><?= e(report_value($row['retiros'], 'money')) ?></td><td><a class="button action" href="?companies=capture&amp;id=<?= e($companyData['id']) ?>&amp;capture_id=<?= e($row['id']) ?>">Ver detalle</a></td>
                         <?php elseif ($isAccount): ?>
                             <td><span class="movement-cell-main">#<?= e($row['id']) ?></span><?php if ($row['pago_id']): ?><span class="movement-cell-secondary">Pago #<?= e($row['pago_id']) ?></span><?php endif; ?></td><td><?= e(display_date($row['fecha'] ?: $row['fecha_sistema'], true)) ?></td><td><span class="movement-cell-main"><?= e($row['referencia'] ?: 'Sin referencia') ?></span><span class="movement-cell-secondary movement-description-text"><?= e($row['descripcion'] ?: $row['descrip_det']) ?></span></td><td><?= e(report_value($row['deposito'], 'money')) ?></td><td><?= e(report_value($row['retiro'], 'money')) ?></td><td><?= e(report_value($row['saldo'], 'money')) ?></td><td><?php if ($row['id_captura']): ?><a href="?companies=capture&amp;id=<?= e($companyData['id']) ?>&amp;capture_id=<?= e($row['id_captura']) ?>">#<?= e($row['id_captura']) ?></a><?php else: ?>—<?php endif; ?></td>
                         <?php else: ?>
@@ -1991,7 +2001,7 @@ $passkeys = $securityModule ? passkey_repository()->publicCredentialsForUser(cur
         <?php elseif ($complementView === 'detail'): ?>
             <?php $complement = payment_complement_repository()->find((int) ($id ?? 0)); ?>
             <?php if (!$complement): ?>
-                <section class="panel"><div class="empty">No se encontró el complemento solicitado. <a href="?complement=list">Volver al listado</a></div></section>
+                <section class="panel"><div class="empty">No se encontró el complemento solicitado. <a class="button action" href="?complement=list">Volver al listado</a></div></section>
             <?php else: ?>
                 <section class="report-intro"><p>Relación fiscal y aplicación del pago a sus facturas PPD.</p><span class="operation-badge"><?= e(trim((string) ($complement['uuid'] ?? '')) !== '' ? 'Timbrado' : 'Pendiente de timbrado') ?></span></section>
                 <section class="panel">
@@ -2074,7 +2084,7 @@ $passkeys = $securityModule ? passkey_repository()->publicCredentialsForUser(cur
                         <label class="field"><span>Retención de IVA 4%</span><select name="retention" id="invoiceRetention"><option value="No">No</option><option value="Si">Sí</option></select></label>
                         <?php if ($invoicePaymentPrefill): ?><input type="hidden" name="payment_id" value="<?= e($invoicePaymentPrefill['id']) ?>"><label class="field"><span>Pago asociado</span><input type="text" value="#<?= e($invoicePaymentPrefill['id']) ?> · <?= e(report_value($invoicePaymentPrefill['amount'], 'money')) ?>" readonly aria-readonly="true"></label><?php else: ?><label class="field"><span>Pago asociado</span><input type="number" name="payment_id" min="1" placeholder="ID opcional"></label><?php endif; ?>
                     </div>
-                    <?php if ($invoicePaymentPrefill): ?><div class="complement-payment-context" role="note"><span aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M5 4h14v16H5V4Zm3 4h8M8 12h8m-8 4h5"/></svg></span><div><strong>Movimiento #<?= e($invoicePaymentPrefill['id']) ?> precargado</strong><?php if (isset($invoicePaymentPrefill['withdrawal_id'])): ?><p>Receptor identificado por el retiro #<?= e($invoicePaymentPrefill['withdrawal_id']) ?>. <a href="?movement=consiliador-manual&amp;day=<?= e($invoicePaymentPrefill['reconciliation_day']) ?>">Volver al Consiliador manual</a></p><?php else: ?><p><?= $clientPortal ? 'Selecciona una empresa emisora autorizada para tu usuario.' : 'Empresa y cliente se sugieren automáticamente, pero ambos permanecen editables.' ?></p><?php endif; ?></div></div><?php endif; ?>
+                    <?php if ($invoicePaymentPrefill): ?><div class="complement-payment-context" role="note"><span aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M5 4h14v16H5V4Zm3 4h8M8 12h8m-8 4h5"/></svg></span><div><strong>Movimiento #<?= e($invoicePaymentPrefill['id']) ?> precargado</strong><?php if (isset($invoicePaymentPrefill['withdrawal_id'])): ?><p>Receptor identificado por el retiro #<?= e($invoicePaymentPrefill['withdrawal_id']) ?>. <a class="button action" href="?movement=consiliador-manual&amp;day=<?= e($invoicePaymentPrefill['reconciliation_day']) ?>">Volver al Consiliador manual</a></p><?php else: ?><p><?= $clientPortal ? 'Selecciona una empresa emisora autorizada para tu usuario.' : 'Empresa y cliente se sugieren automáticamente, pero ambos permanecen editables.' ?></p><?php endif; ?></div></div><?php endif; ?>
                 </section>
                 <section class="panel invoice-concepts-panel">
                     <div class="panel-heading"><div><p class="eyebrow">Partidas</p><h2>Conceptos de factura</h2><p class="panel-copy">Aquí se muestra el resumen. La configuración de cada partida se realiza en una ventana independiente.</p></div><div class="panel-actions"><button type="button" class="button" id="importInvoiceCapture" aria-haspopup="dialog" aria-controls="invoiceImportModal" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m0 0 4-4m-4 4-4-4M5 19h14"/></svg><span>Importar captura</span></button><button type="button" class="button primary" id="addInvoiceConcept" aria-haspopup="dialog" aria-controls="invoiceConceptModal" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg><span>Agregar concepto</span></button></div></div>
@@ -2119,7 +2129,7 @@ $passkeys = $securityModule ? passkey_repository()->publicCredentialsForUser(cur
         <?php elseif ($invoiceView === 'complements'): ?>
             <?php $invoiceComplements = invoice_repository()->associatedComplements((int) ($id ?? 0)); ?>
             <?php if (!$invoiceComplements): ?>
-                <section class="panel"><div class="empty">No se encontró la factura PPD solicitada. <a href="?invoice=list">Volver al listado</a></div></section>
+                <section class="panel"><div class="empty">No se encontró la factura PPD solicitada. <a class="button action" href="?invoice=list">Volver al listado</a></div></section>
             <?php else: ?>
                 <section class="report-intro"><p>Complementos de pago aplicados exclusivamente a esta factura PPD.</p><span class="operation-badge"><?= e($invoiceComplements['complement_count']) ?> complemento(s)</span></section>
                 <section class="panel">
@@ -2556,7 +2566,7 @@ $passkeys = $securityModule ? passkey_repository()->publicCredentialsForUser(cur
                                 <div class="movement-company-filter-panel">
                                     <header><div><strong>Empresas visibles</strong><small>Desmarca las que no quieras mostrar.</small></div><span data-company-filter-live role="status" aria-live="polite"><?= e($selectedMovementCompanyCount . ' seleccionadas') ?></span></header>
                                     <label class="movement-company-filter-search"><span class="sr-only">Buscar empresa dentro del filtro</span><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6"/><path d="m16 16 4 4"/></svg><input type="search" placeholder="Buscar empresa…" autocomplete="off" data-company-filter-search></label>
-                                    <div class="movement-company-filter-actions"><button type="button" data-company-filter-all>Marcar todas</button><button type="button" data-company-filter-none>Desmarcar todas</button></div>
+                                    <div class="movement-company-filter-actions"><button class="button action" type="button" data-company-filter-all>Marcar todas</button><button class="button action" type="button" data-company-filter-none>Desmarcar todas</button></div>
                                     <div class="movement-company-filter-options" data-company-filter-options>
                                         <?php foreach ($movementCompanies as $company): ?>
                                             <?php $companyExcluded = in_array((int) $company['id'], $movementExcludedCompanies, true); ?>
@@ -3081,7 +3091,7 @@ $passkeys = $securityModule ? passkey_repository()->publicCredentialsForUser(cur
             <article class="summary-card <?= abs($dashboardOverview['balanceDifference']) > 0.01 ? 'is-warning' : '' ?>">
                 <span class="summary-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v18M6 6h12M8 6 4 14h8L8 6Zm8 0-4 8h8l-4-8ZM4 14c.7 2 2 3 4 3s3.3-1 4-3m0 0c.7 2 2 3 4 3s3.3-1 4-3"/></svg></span>
                 <div><span>Diferencia de saldos</span><strong><?= e(report_value($dashboardOverview['balanceDifference'], 'money')) ?></strong><small>Estados de cuenta contra pagos</small></div>
-                <?php if (abs($dashboardOverview['balanceDifference']) <= 0.01): ?><span class="summary-status" aria-label="Saldos conciliados"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m7 12 3 3 7-7"/></svg></span><?php endif; ?>
+                <?php if (abs($dashboardOverview['balanceDifference']) <= 0.01): ?><span class="summary-status" role="img" aria-label="Saldos conciliados"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m7 12 3 3 7-7"/></svg></span><?php endif; ?>
             </article>
         </section>
 
@@ -3204,7 +3214,7 @@ $passkeys = $securityModule ? passkey_repository()->publicCredentialsForUser(cur
                             <div><dt><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3h10l3 3v15H6V3Zm10 0v4h4M9 11h6m-6 4h6"/></svg>Cheques pendientes</dt><dd><?= number_format((int) $wallet['cheques_pend']) ?> · <?= e(report_value($wallet['cheques_pend_dinero'], 'money')) ?></dd></div>
                             <div><dt><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3h10l3 3v15H6V3Zm10 0v4h4M9 11h6m-6 4h4"/></svg>Facturas sin pago</dt><dd><?= number_format((int) $wallet['facturas_sin_pago']) ?></dd></div>
                         </dl>
-                        <footer><small><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5h14v15H5V5Zm3-2v4m8-4v4M5 9h14"/></svg><span data-wallet-updated>Actualizado <?= $wallet['ultima_act'] ? e(display_date($wallet['ultima_act'], true)) : 'sin fecha' ?></span></small><a href="?movement=cartera&amp;client=<?= e($wallet['id']) ?>">Ver movimientos <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M4 10h12m0 0-4-4m4 4-4 4"/></svg></a></footer>
+                        <footer><small><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5h14v15H5V5Zm3-2v4m8-4v4M5 9h14"/></svg><span data-wallet-updated>Actualizado <?= $wallet['ultima_act'] ? e(display_date($wallet['ultima_act'], true)) : 'sin fecha' ?></span></small><a class="button action" href="?movement=cartera&amp;client=<?= e($wallet['id']) ?>">Ver movimientos <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M4 10h12m0 0-4-4m4 4-4 4"/></svg></a></footer>
                     </article>
                 <?php endforeach; ?>
                 <?php if ($dashboardWallets['rows'] === []): ?><p class="empty wallet-empty">No se encontraron carteras.</p><?php endif; ?>
@@ -3380,10 +3390,16 @@ $passkeys = $securityModule ? passkey_repository()->publicCredentialsForUser(cur
                         <tr>
                             <?php foreach ($catalog['list'] as $column): ?><td><?= e(display_field_value((string) $column, $row[$column] ?? '')) ?></td><?php endforeach; ?>
                             <td class="actions">
-                                <a href="?catalog=<?= e($key) ?>&amp;action=form&amp;id=<?= e($row['id']) ?>">Editar</a>
+                                <a class="button action" href="?catalog=<?= e($key) ?>&amp;action=form&amp;id=<?= e($row['id']) ?>">
+                                    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m15 5 4 4M4 20l4.5-1L20 7.5a2.8 2.8 0 0 0-4-4L4.5 15 4 20Z"/></svg>
+                                    Editar
+                                </a>
                                 <form method="post" data-confirm="¿Eliminar definitivamente este registro?" data-confirm-title="Eliminar registro">
                                     <input type="hidden" name="csrf_token" value="<?= e(csrf_token()) ?>"><input type="hidden" name="action" value="delete"><input type="hidden" name="id" value="<?= e($row['id']) ?>">
-                                    <button type="submit">Eliminar</button>
+                                    <button class="button action danger" type="submit">
+                                        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h18M9 6V3h6v3M5 6l1 13a2 2 0 0 0 2 2h8a2 2 0 0 0 2-2l1-13M10 10v7m4-7v7"/></svg>
+                                        Eliminar
+                                    </button>
                                 </form>
                             </td>
                         </tr>
@@ -3425,7 +3441,7 @@ $passkeys = $securityModule ? passkey_repository()->publicCredentialsForUser(cur
 
 <div class="system-loader" id="systemLoader" role="status" aria-live="polite" aria-busy="true" hidden>
     <div class="system-loader-card">
-        <span class="system-loader-emblem" aria-hidden="true"><img src="assets/logo-s14.png" alt=""></span>
+        <span class="system-loader-emblem" aria-hidden="true"><span class="s14-mark"><img src="assets/logo-s14.png" alt=""></span></span>
         <div class="system-loader-copy"><strong id="systemLoaderTitle">Cargando módulo</strong><p id="systemLoaderMessage">Preparando la información solicitada…</p></div>
         <span class="system-loader-progress" aria-hidden="true"></span>
     </div>

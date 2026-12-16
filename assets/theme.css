@@ -27,6 +27,7 @@
 
     /* Alias semánticos conservados para todos los módulos existentes. */
     --color-primary: var(--s14-primary);
+    --color-on-primary: #141414;
     --color-primary-dark: var(--s14-primary-hover);
     --color-primary-soft: var(--s14-primary-soft);
     --color-primary-focus: rgba(245, 102, 0, 0.17);
@@ -98,4 +99,82 @@
     --motion-distance-md: 12px;
     --transition-fast: var(--motion-duration-fast) var(--motion-ease-standard);
     --transition-medium: var(--motion-duration-base) var(--motion-ease-standard);
+}
+
+.s14-mark {
+    position: relative;
+    display: grid;
+}
+
+/* La impresión y los documentos conservan la paleta original. */
+@media screen {
+    :root[data-theme="dark"] {
+        color-scheme: dark;
+        accent-color: var(--s14-primary);
+
+        --s14-primary: #ff913d;
+        --s14-primary-hover: #ffae70;
+        --s14-primary-deep: #ffa867;
+        --s14-primary-soft: #442c1e;
+        --s14-background: #151516;
+        --s14-surface: #232325;
+        --s14-sidebar: #1b1919;
+        --s14-text: #f6f3ef;
+        --s14-text-muted: #bbb7b5;
+        --s14-border: #444346;
+        --s14-success: #74dfa0;
+        --s14-danger: #ff868d;
+
+        --color-primary-focus: #ffb477;
+        --color-primary-border: #d77a39;
+        --color-primary-deep: var(--s14-primary-deep);
+        --color-primary-strong: var(--s14-primary-hover);
+        --color-heading: var(--s14-text);
+        --color-text-secondary: #d8d4d1;
+        --color-label: #ffa967;
+        --color-faint: #aaa6a4;
+        --color-surface-subtle: #2d2d30;
+        --color-surface-soft: var(--color-surface-subtle);
+        --color-soft: var(--color-surface-subtle);
+        --color-surface-hover: #3a302a;
+        --color-border-control: #807b79;
+        --color-border-hover: var(--s14-primary);
+        --color-success-dot: #57d588;
+        --color-success-bg: #16392b;
+        --color-danger-dark: #ffa2a7;
+        --color-danger-bg: #462529;
+        --color-warning: #ffc080;
+        --color-warning-bg: #402f1c;
+
+        --glass-background: rgb(43 42 44 / 96%);
+        --glass-background-strong: rgb(36 36 38 / 99%);
+        --glass-border: #565355;
+        --glass-overlay: rgb(0 0 0 / 65%);
+        --glass-shadow: 0 24px 70px rgb(0 0 0 / 38%);
+        --s14-shadow-sm: 0 6px 18px rgb(0 0 0 / 12%);
+        --s14-shadow-md: 0 16px 42px rgb(0 0 0 / 18%);
+        --shadow-primary: 0 4px 12px rgb(0 0 0 / 16%);
+    }
+
+    :where([data-theme="dark"]) a {
+        color: var(--color-primary-dark);
+    }
+
+    [data-theme="dark"] ::placeholder {
+        color: var(--color-faint);
+        opacity: 1;
+    }
+
+    /* Aclara solo la parte azul del emblema, usando la silueta del PNG original. */
+    @supports (mask: url("logo-s14.png")) {
+        [data-theme="dark"] .s14-mark::after {
+            position: absolute;
+            inset: 0;
+            content: "";
+            background: linear-gradient(to right, transparent 43%, #d2edf8 43%);
+            mask: url("logo-s14.png") left center / contain no-repeat;
+            opacity: .88;
+            pointer-events: none;
+        }
+    }
 }

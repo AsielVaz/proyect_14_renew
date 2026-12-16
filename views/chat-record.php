@@ -30,7 +30,7 @@ $displayFields = static function (array $row, bool $main = false): void {
         ?>
         <dt><?= e($label) ?></dt>
         <?php if (in_array($field, ['enlace', 'pdf', 'xml'], true)): ?>
-            <dd><a href="<?= e($value) ?>"><?= e($field === 'enlace' ? 'Ver detalle' : 'Abrir ' . $label) ?></a></dd>
+            <dd><a class="button action" href="<?= e($value) ?>"><?= e($field === 'enlace' ? 'Ver detalle' : 'Abrir ' . $label) ?></a></dd>
         <?php else: ?>
             <dd><?= e($value ?? 'No disponible para tu alcance') ?></dd>
         <?php endif;
@@ -43,13 +43,14 @@ $displayFields = static function (array $row, bool $main = false): void {
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title><?= e($title) ?> · Sistema 14</title>
-    <link rel="stylesheet" href="assets/theme.css">
-    <link rel="stylesheet" href="assets/app.css">
-    <link rel="stylesheet" href="assets/chat.css">
+    <script src="<?= e(versioned_asset('assets/theme.js')) ?>"></script>
+    <link rel="stylesheet" href="<?= e(versioned_asset('assets/theme.css')) ?>">
+    <link rel="stylesheet" href="<?= e(versioned_asset('assets/app.css')) ?>">
+    <link rel="stylesheet" href="<?= e(versioned_asset('assets/chat.css')) ?>">
 </head>
 <body>
     <main class="s14-chat-record">
-        <a href="./">Volver al sistema</a>
+        <a class="button action" href="./">Volver al sistema</a>
         <h1><?= e($title) ?><?= isset($result['filas'][0]['id']) ? ' #' . e($result['filas'][0]['id']) : '' ?></h1>
         <?php if ($result === null): ?>
             <p><?= http_response_code() === 500 ? 'No se pudo cargar el registro.' : e(App\ChatQueries::NOT_FOUND) ?></p>

@@ -167,6 +167,10 @@ code {
 }
 
 .phase {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
     margin: 28px 10px 0;
     padding-top: 18px;
     border-top: 1px solid var(--color-border);
@@ -275,13 +279,13 @@ main {
     border-color: var(--color-primary);
     background: var(--color-primary);
     box-shadow: var(--shadow-primary);
-    color: var(--color-surface);
+    color: var(--color-on-primary);
 }
 
 .button.primary:hover {
     border-color: var(--color-primary-dark);
     background: var(--color-primary-dark);
-    color: var(--color-surface);
+    color: var(--color-on-primary);
 }
 
 .button.danger {
@@ -293,6 +297,59 @@ main {
 .button.danger:hover {
     background: var(--color-danger);
     color: var(--color-surface);
+}
+
+/* Acciones compactas en tablas, tarjetas y paneles auxiliares. */
+.button.action {
+    --action-ink: var(--color-label);
+    --action-bg: var(--color-primary-soft);
+    min-height: 34px;
+    max-width: 100%;
+    gap: 6px;
+    padding: 6px 11px;
+    border-radius: 8px;
+    border-color: color-mix(in srgb, var(--action-ink) 42%, var(--color-surface));
+    background: var(--action-bg);
+    color: var(--action-ink);
+    font-size: 12px;
+    line-height: 1.35;
+    text-align: center;
+    vertical-align: middle;
+}
+
+.button.action.danger {
+    --action-ink: var(--color-danger-dark);
+    --action-bg: var(--color-danger-bg);
+}
+
+.button.action > svg {
+    flex: none;
+    width: 16px;
+    height: 16px;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1.8;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+}
+
+.button.action:is(:hover, :focus-visible) {
+    border-color: var(--action-ink);
+    background: color-mix(in srgb, var(--action-ink) 8%, var(--action-bg));
+    color: var(--action-ink);
+}
+
+.button.action:focus-visible {
+    outline: 2px solid var(--action-ink);
+    outline-offset: 2px;
+}
+
+.button.action:active {
+    box-shadow: inset 0 0 0 1px currentColor;
+}
+
+@media (pointer: coarse) {
+    .button.action { min-height: 44px; }
 }
 
 input,
@@ -892,13 +949,6 @@ textarea:focus {
     align-items: flex-end;
 }
 
-.wallet-card footer a {
-    color: var(--color-primary-dark);
-    font-size: 12px;
-    font-weight: 750;
-    text-decoration: none;
-}
-
 .wallet-empty {
     grid-column: 1 / -1;
 }
@@ -1244,6 +1294,7 @@ textarea:focus {
 .document-filters > .button.primary.document-search-submit {
     border-color: var(--color-label);
     background: var(--color-label);
+    color: var(--color-surface);
 }
 
 .document-filters > .button.primary.document-search-submit:hover {
@@ -1516,16 +1567,31 @@ textarea:focus {
 }
 
 .movement-company-filter-panel {
+    --panel-width: min(390px, calc(100vw - 36px));
     position: absolute;
     z-index: 120;
     top: calc(100% + 8px);
     right: 0;
-    width: min(390px, calc(100vw - 36px));
+    width: var(--panel-width);
     padding: 14px;
     border: 1px solid var(--color-border);
     border-radius: 14px;
     background: var(--color-surface);
     box-shadow: 0 20px 55px rgb(45 31 23 / 0.2);
+}
+
+/* Si el selector inicia una fila, mantener sus acciones dentro del formulario. */
+@media (min-width: 521px) {
+    @supports (right: anchor(right)) {
+        .movement-filter-toolbar { position: relative; }
+        .movement-company-filter { position: static; }
+        .movement-company-filter > summary { anchor-name: --company-selector; }
+        .movement-company-filter-panel {
+            position-anchor: --company-selector;
+            top: calc(anchor(bottom) + 8px);
+            right: min(anchor(right), 100% - var(--panel-width));
+        }
+    }
 }
 
 .movement-company-filter-panel > header {
@@ -1570,25 +1636,18 @@ textarea:focus {
     min-height: 38px;
     padding: 0;
     border: 0;
-    outline: 0;
     background: transparent;
+}
+
+.movement-company-filter-search input:focus {
+    outline: 0;
 }
 
 .movement-company-filter-actions {
     display: flex;
+    flex-wrap: wrap;
     gap: 7px;
     margin: 9px 0;
-}
-
-.movement-company-filter-actions button {
-    padding: 5px 8px;
-    border: 0;
-    background: transparent;
-    color: var(--color-primary-dark);
-    font: inherit;
-    font-size: 11px;
-    font-weight: 750;
-    cursor: pointer;
 }
 
 .movement-company-filter-options {
@@ -2095,29 +2154,15 @@ tbody tr:hover {
 }
 
 .actions {
-    display: flex;
-    align-items: center;
-    gap: 13px;
-}
-
-.actions a,
-.actions button {
-    padding: 0;
-    border: 0;
-    background: transparent;
-    color: var(--color-primary-dark);
-    font: inherit;
-    font-weight: 700;
-    text-decoration: none;
-    cursor: pointer;
-}
-
-.actions button {
-    color: var(--color-danger);
+    width: 1%;
+    padding-block: 8px;
+    white-space: nowrap;
 }
 
 .actions form {
-    display: inline;
+    display: inline-flex;
+    margin-left: 4px;
+    vertical-align: middle;
 }
 
 .movement-action {
@@ -3549,10 +3594,13 @@ tbody tr:hover {
     gap: 8px;
     min-height: 38px;
     margin-top: 12px;
+    border: 1px solid rgba(255, 255, 255, 0.24);
     border-radius: 9px;
-    color: rgba(255, 255, 255, 0.72);
+    background: rgba(255, 255, 255, 0.055);
+    color: rgba(255, 255, 255, 0.9);
     font-size: 12px;
     font-weight: 700;
+    text-decoration: none;
 }
 
 .session-security-link:hover,
@@ -3803,7 +3851,7 @@ tbody tr:hover {
     border-radius: 12px;
     background: linear-gradient(90deg, #f56800 0%, #ff9108 100%);
     box-shadow: 0 9px 25px rgba(245, 104, 0, 0.25);
-    color: #fff;
+    color: var(--color-on-primary);
     font-size: 15px;
     font-weight: 750;
 }
@@ -3811,7 +3859,7 @@ tbody tr:hover {
 .login-page .login-submit:hover {
     background: linear-gradient(90deg, #ff7308 0%, #ffa01d 100%);
     box-shadow: 0 10px 30px rgba(245, 104, 0, 0.34);
-    color: #fff;
+    color: var(--color-on-primary);
 }
 
 .login-page .login-submit span {
@@ -3820,7 +3868,17 @@ tbody tr:hover {
 
 .login-back {
     justify-self: center;
-    color: #ff8b18;
+    padding: 10px 16px;
+    border: 1px solid #96623a;
+    border-radius: var(--radius-control);
+    background: #302218;
+    color: #ffad68;
+}
+
+.login-back:is(:hover, :focus-visible) {
+    background: #432c19;
+    outline: 2px solid #ffad68;
+    outline-offset: 2px;
 }
 
 .login-message {
@@ -4779,15 +4837,6 @@ body.has-invoice-email-modal {
 
 .complement-actions form {
     margin: 0;
-}
-
-.link-button {
-    padding: 0;
-    border: 0;
-    background: transparent;
-    color: var(--color-primary);
-    font: inherit;
-    cursor: pointer;
 }
 
 .danger-text {
@@ -7887,13 +7936,18 @@ body.has-invoice-email-modal {
     min-width: 70px;
     padding: 0 14px;
     border: 0;
-    border-left: 1px solid var(--directory-border);
-    background: transparent;
-    color: var(--directory-primary-hover);
+    border-left: 1px solid var(--color-primary-border);
+    border-radius: 0 9px 9px 0;
+    background: var(--color-primary-soft);
+    color: var(--color-label);
     font: inherit;
     font-size: 12px;
     font-weight: 750;
     cursor: pointer;
+}
+
+.company-search-field button:is(:hover, :focus-visible) {
+    box-shadow: inset 0 0 0 1px var(--color-label);
 }
 
 .company-select-field select {
@@ -8223,10 +8277,7 @@ body.has-invoice-email-modal {
     font-size: 11px;
 }
 
-.company-list-table td:last-child a {
-    color: var(--directory-primary-hover);
-    font-weight: 750;
-    text-decoration: none;
+.company-list-table td:last-child {
     white-space: nowrap;
 }
 
@@ -8270,11 +8321,6 @@ body.has-invoice-email-modal {
 
 .company-empty p {
     margin: 3px 0 12px;
-}
-
-.company-empty a {
-    color: var(--directory-primary-hover);
-    font-weight: 750;
 }
 
 .company-pagination {
@@ -8962,21 +9008,8 @@ main {
 }
 
 .company-detail-kpis a {
-    display: inline-flex;
-    align-items: center;
-    gap: 8px;
     width: fit-content;
-    margin-top: 2px;
-    color: var(--company-detail-primary-hover);
-    font-size: 12px;
-    font-weight: 750;
-    text-decoration: none;
-}
-
-.company-detail-kpis a:hover {
-    color: #b94700;
-    text-decoration: underline;
-    text-underline-offset: 3px;
+    margin-top: 6px;
 }
 
 .company-bank-panel {
@@ -9942,9 +9975,93 @@ svg {
     position: relative;
     z-index: 1;
     margin: 26px 7px 0;
-    padding: 18px 5px 0;
+    padding: 18px 0 0 5px;
     border-color: rgba(255, 255, 255, 0.15);
-    color: rgba(255, 255, 255, 0.53);
+    color: rgba(255, 255, 255, 0.72);
+}
+
+.theme-switch {
+    flex: none;
+    min-height: 44px;
+    margin-block: -13px;
+    padding: 0;
+    border: 0;
+    border-radius: 18px;
+    background: transparent;
+    color: #ded9d5;
+    cursor: pointer;
+}
+
+.theme-track {
+    position: relative;
+    display: grid;
+    grid-template-columns: 26px 26px;
+    grid-template-rows: 26px;
+    gap: 2px;
+    place-items: center;
+    padding: 3px;
+    border: 1px solid #92867d;
+    border-radius: 18px;
+    background: #211e1e;
+}
+
+.theme-track::before {
+    position: absolute;
+    left: 3px;
+    width: 26px;
+    height: 26px;
+    border-radius: 50%;
+    background: #ff913d;
+    content: "";
+    transition: transform var(--transition-medium);
+}
+
+.theme-switch[aria-checked="true"] .theme-track::before {
+    transform: translateX(28px);
+}
+
+.theme-track svg {
+    position: relative;
+    width: 17px;
+    height: 17px;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 2;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+}
+
+.theme-switch[aria-checked="false"] svg:first-child,
+.theme-switch[aria-checked="true"] svg:last-child {
+    color: #211e1e;
+}
+
+.theme-switch:hover .theme-track {
+    border-color: #ffae70;
+}
+
+.theme-switch:focus-visible {
+    outline: none;
+}
+
+.theme-switch:focus-visible .theme-track {
+    outline: 2px solid #ffbc88;
+    outline-offset: 3px;
+}
+
+@media (forced-colors: active) {
+    .theme-track::before { outline: 2px solid Highlight; }
+}
+
+/* Deja el interruptor a la vista con el menú contraído en pantallas bajas. */
+@media (min-width: 851px) and (max-height: 850px) {
+    .sidebar { padding-top: 15px; }
+    .brand { padding-bottom: 14px; }
+    .main-nav { gap: 3px; }
+    .session-user { padding-top: 12px; }
+    .session-security-link { margin-top: 4px; }
+    .session-user form { margin-top: 5px; }
+    .phase { margin-top: 16px; }
 }
 
 main {
@@ -10420,6 +10537,8 @@ main::before {
 }
 
 .wallet-card footer {
+    align-items: center;
+    flex-wrap: wrap;
     margin: auto -2px 0;
     padding-top: 11px;
     border-top: 1px solid var(--color-border);
@@ -10445,13 +10564,6 @@ main::before {
 
 .wallet-card footer a {
     flex: none;
-    color: var(--color-primary-deep, #c74700);
-    font-weight: 780;
-}
-
-.wallet-card footer a svg {
-    width: 15px;
-    height: 15px;
 }
 
 .wallet-card > header {
@@ -10580,8 +10692,7 @@ main::before {
     background: var(--color-primary-soft);
 }
 
-.group-hero-mark svg,
-.group-card footer svg {
+.group-hero-mark svg {
     width: 23px;
     fill: none;
     stroke: currentColor;
@@ -10753,24 +10864,8 @@ main::before {
     border-top: 1px solid var(--color-border);
 }
 
-.group-card > footer a {
-    display: inline-flex;
-    align-items: center;
-    gap: 7px;
-    color: var(--color-primary);
-    font-weight: 800;
-    text-decoration: none;
-}
-
-.group-card footer svg {
-    width: 18px;
-}
-
 .group-back {
     width: fit-content;
-    color: var(--color-muted);
-    font-weight: 700;
-    text-decoration: none;
 }
 
 .group-detail-identity > span {
@@ -10888,18 +10983,12 @@ main::before {
 }
 
 .group-wallet-card > footer {
+    flex-wrap: wrap;
     margin-top: 16px;
     padding-top: 14px;
     border-top: 1px solid var(--color-border);
     color: var(--color-muted);
     font-size: 11px;
-}
-
-.group-wallet-card footer a {
-    color: var(--color-primary);
-    font-size: 12px;
-    font-weight: 800;
-    text-decoration: none;
 }
 
 @media (max-width: 1280px) {
@@ -10986,6 +11075,12 @@ main::before {
         height: 100dvh;
         overflow-y: auto;
         box-shadow: 0 22px 60px rgba(18, 13, 12, 0.38);
+    }
+
+    .sidebar.is-open .phase {
+        display: flex;
+        margin-top: 18px;
+        padding-bottom: 10px;
     }
 
     .sidebar::after {

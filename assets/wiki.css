@@ -27,7 +27,7 @@ body :focus-visible {
 
 .wiki-bar {
     background: var(--s14-sidebar);
-    color: var(--color-surface);
+    color: #fff;
 }
 
 .wiki-bar-inner, .wiki-shell {
@@ -51,8 +51,21 @@ body :focus-visible {
 }
 
 .wiki-brand img { width: 56px; height: auto; }
-.wiki-bar a { color: inherit; padding: .4rem 0; text-underline-offset: 4px; }
-.wiki-bar a:focus-visible { outline-color: var(--s14-primary-soft); }
+.wiki-bar a, .wiki-search a {
+    display: inline-flex;
+    align-items: center;
+    min-height: 44px;
+    padding: .4rem .9rem;
+    border: 1px solid var(--color-primary-border);
+    border-radius: .5rem;
+    color: var(--color-label);
+    background: var(--color-primary-soft);
+    font-weight: 650;
+    text-decoration: none;
+}
+.wiki-bar a, .wiki-bar a:visited { color: #ffb47d; background: #38281e; border-color: #ad6e42; }
+.wiki-bar a:hover, .wiki-search a:hover { border-color: currentColor; }
+.wiki-bar a:focus-visible { outline-color: #fff1e5; }
 
 .wiki-intro {
     margin-block: clamp(2rem, 5vw, 4rem) 0;
@@ -77,7 +90,7 @@ body :focus-visible {
 .wiki-search { max-width: 35rem; }
 .wiki-search label { display: block; margin-bottom: .35rem; font-weight: 650; }
 .wiki-search div { display: flex; align-items: center; gap: .6rem; flex-wrap: wrap; }
-.wiki-search input, .wiki-search button, .wiki-search a { min-height: 44px; font: inherit; }
+.wiki-search input, .wiki-search button { min-height: 44px; font: inherit; }
 
 .wiki-search input {
     flex: 1 1 12rem;
@@ -98,8 +111,6 @@ body :focus-visible {
     font-weight: 650;
     cursor: pointer;
 }
-
-.wiki-search a { display: inline-flex; align-items: center; color: var(--color-label); }
 
 .wiki-layout {
     display: grid;

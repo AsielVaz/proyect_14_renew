@@ -64,8 +64,8 @@
     padding: 7px 10px;
     text-align: left;
     color: var(--color-text);
-    background: none;
-    border: 1px solid transparent;
+    background: var(--color-surface);
+    border: 1px solid var(--color-border-control);
     border-radius: var(--radius-control);
     cursor: pointer;
     overflow-wrap: anywhere;
@@ -74,7 +74,8 @@
 .s14-chat-threads button:hover,
 .s14-chat-threads button[aria-current="true"] {
     background: var(--color-primary-soft);
-    border-color: var(--color-border);
+    border-color: var(--color-primary-border);
+    color: var(--color-label);
 }
 
 .s14-chat-thread { min-width: 0; min-height: 0; display: grid; grid-template-rows: auto minmax(0, 1fr) auto; }
@@ -99,7 +100,8 @@
 .s14-chat-empty { padding: clamp(12px, 5vh, 48px) 0; }
 .s14-chat-empty h3 { margin: 0 0 16px; font-size: 1.32rem; }
 .s14-chat-suggestions { display: flex; flex-wrap: wrap; gap: 8px; }
-.s14-chat .button { min-height: 44px; }
+.s14-chat .button:not(.action) { min-height: 44px; }
+.s14-chat-message .button.action { margin-block: 2px; }
 .s14-chat-messages { display: grid; gap: 14px; margin-top: 10px; }
 
 .s14-chat-message {

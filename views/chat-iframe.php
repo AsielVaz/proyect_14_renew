@@ -4,6 +4,7 @@
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>Asistente de consultas · Sistema 14</title>
+    <script src="<?= e(versioned_asset('assets/theme.js')) ?>"></script>
     <link rel="stylesheet" href="<?= e(versioned_asset('assets/theme.css')) ?>">
     <link rel="stylesheet" href="<?= e(versioned_asset('assets/app.css')) ?>">
     <link rel="stylesheet" href="<?= e(versioned_asset('assets/chat.css')) ?>">
