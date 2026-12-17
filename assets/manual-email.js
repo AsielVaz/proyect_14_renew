@@ -94,7 +94,7 @@
         row.dataset.conceptRow = '';
         row.innerHTML = `
             <td><textarea rows="2" maxlength="2000" required data-concept-description aria-label="Descripción del concepto"></textarea></td>
-            <td><input type="number" min="0.0001" max="1000000" step="0.0001" value="1" required data-concept-quantity aria-label="Cantidad"></td>
+            <td><input type="number" min="1" max="1000000" step="1" value="1" required data-concept-quantity data-quantity-decimals="4" aria-label="Cantidad"></td>
             <td><input type="number" min="0" max="1000000" step="0.01" value="0.00" required data-concept-price aria-label="Precio unitario"></td>
             <td><label class="manual-tax-toggle"><input type="checkbox" checked data-concept-tax><span>Sí</span></label></td>
             <td><strong data-concept-amount>$0.00</strong></td>

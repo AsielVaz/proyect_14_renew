@@ -2101,7 +2101,7 @@ $passkeys = $securityModule ? passkey_repository()->publicCredentialsForUser(cur
                         <div class="invoice-concept-form-grid">
                             <label class="field invoice-concept-select"><span>Concepto *</span><select id="invoiceConcept" disabled required><option value="">Selecciona primero una empresa…</option></select><small id="invoiceConceptHint">La cantidad y el total son libres; el precio unitario se calcula automáticamente.</small></label>
                             <label class="field invoice-concept-description"><span>Descripción *</span><textarea id="invoiceConceptDescription" rows="3" maxlength="1000" required></textarea></label>
-                            <label class="field"><span>Cantidad *</span><input type="number" id="invoiceConceptQuantity" min="0.000001" step="0.000001" value="1" required></label>
+                            <label class="field"><span>Cantidad *</span><input type="number" id="invoiceConceptQuantity" min="1" step="1" value="1" required data-quantity-decimals="6"></label>
                             <label class="field"><span>Total con IVA *</span><input type="number" id="invoiceConceptPrice" min="0" step="0.01" value="0" required></label>
                             <label class="field"><span>IVA *</span><select id="invoiceConceptTax"><option value="16">16%</option><option value="0">0%</option></select></label>
                             <div class="invoice-concept-preview" aria-live="polite"><span>Precio unitario con IVA</span><strong id="invoiceConceptPreviewTotal">$0.00</strong></div>
@@ -4266,6 +4266,28 @@ $passkeys = $securityModule ? passkey_repository()->publicCredentialsForUser(cur
         });
     }
 
+    const syncQuantityStep = (input) => {
+        const decimals = Number(input.dataset.quantityDecimals);
+        const quantity = input.valueAsNumber || 0;
+        // Las flechas usan min como base del paso. Así se conserva la fracción escrita.
+        const fraction = Number((quantity % 1).toFixed(decimals));
+        input.min = fraction > 0 ? String(fraction) : '1';
+        input.setCustomValidity(
+            quantity !== Number(quantity.toFixed(decimals)) ? `Usa hasta ${decimals} decimales en la cantidad.` : ''
+        );
+    };
+
+    document.addEventListener('input', ({target}) => {
+        if (target instanceof HTMLInputElement && target.hasAttribute('data-quantity-decimals')) {
+            syncQuantityStep(target);
+        }
+    });
+
+    const setInvoiceConceptQuantity = (value) => {
+        invoiceConceptQuantity.value = value;
+        syncQuantityStep(invoiceConceptQuantity);
+    };
+
     const updateInvoiceConceptPreview = () => {
         if (!invoiceConceptPreviewTotal) return;
         const quantity = Number(invoiceConceptQuantity?.value) || 0;
@@ -4286,7 +4308,7 @@ $passkeys = $securityModule ? passkey_repository()->publicCredentialsForUser(cur
         }
         if (invoiceConceptQuantity) {
             invoiceConceptQuantity.removeAttribute('max');
-            if (useDefaults) invoiceConceptQuantity.value = '1';
+            if (useDefaults) setInvoiceConceptQuantity('1');
         }
         if (invoiceConceptPrice) {
             invoiceConceptPrice.min = '0';
@@ -4323,7 +4345,7 @@ $passkeys = $securityModule ? passkey_repository()->publicCredentialsForUser(cur
             invoiceConcept.value = row.querySelector('[name="concept_id[]"]')?.value || '';
             configureInvoiceConcept(false);
             invoiceConceptDescription.value = row.querySelector('[name="description[]"]')?.value || '';
-            invoiceConceptQuantity.value = row.querySelector('[name="quantity[]"]')?.value || '1';
+            setInvoiceConceptQuantity(row.querySelector('[name="quantity[]"]')?.value || '1');
             const storedQuantity = Number(invoiceConceptQuantity.value) || 0;
             const storedUnitPrice = Number(row.querySelector('[name="unit_price[]"]')?.value) || 0;
             invoiceConceptPrice.value = String(Math.round(storedQuantity * storedUnitPrice * 100) / 100);
@@ -4333,7 +4355,7 @@ $passkeys = $securityModule ? passkey_repository()->publicCredentialsForUser(cur
         } else {
             invoiceConcept.value = '';
             configureInvoiceConcept(true);
-            invoiceConceptQuantity.value = '1';
+            setInvoiceConceptQuantity('1');
             invoiceConceptPrice.value = defaultInvoiceConceptTotal();
             invoiceConceptTax.value = '16';
             invoiceConceptTitle.textContent = 'Agregar concepto';
@@ -6150,7 +6172,7 @@ $passkeys = $securityModule ? passkey_repository()->publicCredentialsForUser(cur
 <script src="<?= e(versioned_asset('assets/chat.js')) ?>"></script>
 <script src="assets/company-directory.js"></script>
 <script src="assets/searchable-select.js"></script>
-<script src="assets/manual-email.js"></script>
+<script src="<?= e(versioned_asset('assets/manual-email.js')) ?>"></script>
 <?php if ($movementKey === 'notificador'): ?><script src="assets/payment-notifier.js"></script><?php endif; ?>
 <script src="assets/transfer.js"></script>
 <script src="assets/apexcharts.js"></script>

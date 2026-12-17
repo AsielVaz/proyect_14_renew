@@ -1053,6 +1053,11 @@ textarea:focus {
     min-width: auto;
 }
 
+/* Evita que la barra lateral cubra el campo Cantidad al editar una partida. */
+main:has(> .invoice-concept-modal:not([hidden])) {
+    z-index: 101;
+}
+
 .invoice-concept-modal,
 .invoice-import-modal {
     z-index: 1380;
