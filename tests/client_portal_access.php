@@ -54,7 +54,7 @@ $tables = [
     'facturas' => 'id INT AUTO_INCREMENT PRIMARY KEY, nombre VARCHAR(20), razon INT, fecha DATETIME, serie VARCHAR(10), folio VARCHAR(30),
         uuid VARCHAR(50), total_iva DECIMAL(12,2), id_clave_corta INT, forma_pago INT, metodo_pago INT, sello_sat TEXT,
         status VARCHAR(30), status_error TEXT, status_pago VARCHAR(20), id_pago INT, usuario_crea INT, token VARCHAR(40),
-        moneda INT, tipo_comprobante VARCHAR(3), uso_cfdi INT, id_captura INT, factura_manual INT,
+        moneda INT, tipo_comprobante VARCHAR(3), uso_cfdi INT, id_captura INT, factura_manual INT, cuadrado INT,
         xml_firmado TEXT, retencion_transporte VARCHAR(3), xml_total DECIMAL(12,2), xml_subtotal DECIMAL(12,2), fecha_timbrado DATETIME',
     'facturas_complementos' => 'id INT AUTO_INCREMENT PRIMARY KEY, nombre VARCHAR(20), razon INT, serie VARCHAR(10), folio VARCHAR(30), uuid VARCHAR(50),
         total_factura DECIMAL(12,2), id_clave_corta INT, forma_pago INT, id_pago INT, fecha_timbrado DATETIME,

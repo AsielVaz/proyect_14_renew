@@ -25,6 +25,14 @@ El backend vuelve a validar todas las relaciones, cantidades e IVA. En facturaci
 
 Antes de enviar, un modal muestra el número de conceptos, subtotal, IVA, total y desglose de cada partida.
 
+## Desahogo facturas
+
+**Facturación → Desahogo facturas** (`?invoice=desahogo`) está disponible para operadores internos. Permite elegir una emisora autorizada y una razón social de la cartera 13 con RFC diferente. La vista previa distribuye el monto en facturas de $40,000 a $400,000 MXN con IVA incluido, hasta 10,000 por lote. Se puede recalcular antes de confirmar.
+
+Cada factura se guarda en una transacción con una partida provisional del concepto 3752, cantidad 1 e IVA del 16 %. Este concepto es común a todas las emisoras solo en este módulo. Se conserva el estado de pago «Pagado» del sistema anterior, sin asociar movimientos ni pagos. La sesión conserva las últimas cinco distribuciones y los identificadores ya guardados para reintentar filas pendientes.
+
+El proceso externo `dameFacturaSinCuadrarEsp()` reconoce las facturas por `nombre = 13`, `usuario_crea = 10051` y `cuadrado` nulo o cero. El operador real queda registrado en el log del servidor. El listado muestra «Desahogo pendiente» y el sistema bloquea el timbrado mientras la factura siga en ese estado. Este módulo no invoca al proceso externo, al servicio de timbrado ni al envío de correo.
+
 ## Timbrado fiscal
 
 El alta conserva el estado `Pendiente` y no emite automáticamente. Desde el listado, el botón **Timbrar** solicita confirmación explícita y envía la factura al servicio fiscal. El servidor vuelve a comprobar que la factura exista y no tenga UUID antes de llamar al servicio.

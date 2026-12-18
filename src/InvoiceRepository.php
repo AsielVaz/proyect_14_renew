@@ -148,7 +148,7 @@ final class InvoiceRepository
         $paymentId = $this->directPaymentIdExpression();
         $query = $this->pdo->prepare('SELECT f.id, f.fecha, f.serie, f.folio, f.total_iva, f.uuid, f.token,
             f.status, f.status_error, f.status_pago, ' . $paymentId . ' AS id_pago, f.metodo_pago AS method_id,
-            f.nombre AS client_id, f.razon AS company_id, f.id_clave_corta AS receiver_id,
+            f.nombre AS client_id, f.razon AS company_id, f.id_clave_corta AS receiver_id, f.usuario_crea, f.cuadrado,
             ' . $pendingBalance . ' AS saldo_pendiente, ' . $paymentState . ' AS payment_state,
             CASE WHEN f.metodo_pago = 2 THEN COALESCE(pagos_factura.cantidad_pagos, 0) ELSE 0 END AS cantidad_pagos,
             c.nombre AS cliente, c.correo AS cliente_correo,

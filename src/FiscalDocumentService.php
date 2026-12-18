@@ -61,11 +61,14 @@ final class FiscalDocumentService
 
     private function assertInvoice(int $id, bool $mustBeStamped): void
     {
-        $query = $this->pdo->prepare('SELECT uuid FROM facturas WHERE id = :id');
+        $query = $this->pdo->prepare('SELECT uuid, nombre AS client_id, usuario_crea, cuadrado FROM facturas WHERE id = :id');
         $query->execute(['id' => $id]);
-        $uuid = $query->fetchColumn();
-        if ($uuid === false) throw new RuntimeException('La factura solicitada no existe.');
-        $stamped = trim((string) $uuid) !== '';
+        $invoice = $query->fetch();
+        if (!$invoice) throw new RuntimeException('La factura solicitada no existe.');
+        if (InvoiceDistributionService::pending($invoice)) {
+            throw new RuntimeException('El desahogo sigue pendiente. Espera a que se procesen los conceptos reales.');
+        }
+        $stamped = trim((string) $invoice['uuid']) !== '';
         if ($mustBeStamped && !$stamped) throw new RuntimeException('La factura todavía no está timbrada.');
         if (!$mustBeStamped && $stamped) throw new RuntimeException('La factura ya fue timbrada anteriormente.');
     }

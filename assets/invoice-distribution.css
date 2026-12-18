@@ -1,0 +1,151 @@
+.distribution {
+    display: grid;
+    grid-template-columns: minmax(292px, 32%) minmax(0, 1fr);
+    align-items: start;
+    gap: 24px;
+}
+
+.distribution [hidden], .distribution .button[hidden] { display: none; }
+.distribution .panel { min-width: 0; }
+.distribution .panel-heading,
+.distribution .button,
+.distribution h2 {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+}
+
+.distribution .panel-heading {
+    min-height: 76px;
+    flex-wrap: wrap;
+    padding: 18px 22px;
+}
+
+.distribution h2 { font-size: 18px; margin: 0; flex-wrap: wrap; }
+.distribution svg {
+    width: 19px;
+    height: 19px;
+    stroke: currentColor;
+    stroke-width: 1.8;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+    fill: none;
+    flex: none;
+}
+
+.distribution-settings .panel-heading { justify-content: flex-start; }
+.distribution-settings .panel-heading svg { color: var(--color-label); }
+.distribution .button { min-height: 45px; }
+.distribution .button:disabled { opacity: .65; cursor: default; }
+.distribution :is(button, a):focus-visible { outline-color: var(--color-label); }
+.distribution-settings form { display: grid; gap: 19px; padding: 22px; }
+.distribution-settings .field { display: grid; gap: 7px; min-width: 0; }
+.distribution-settings .field > span:first-child { color: var(--color-text-secondary); font-weight: 700; font-size: 13px; }
+.distribution-settings .search-select-trigger { min-height: 45px; font-size: 14px; }
+.distribution-settings small, .distribution-note {
+    color: var(--color-muted);
+    font-size: 13px;
+    line-height: 1.55;
+}
+
+.distribution-money {
+    display: flex;
+    gap: 8px;
+    padding: 0 13px;
+    align-items: center;
+    border: 1px solid var(--color-border-control);
+    border-radius: var(--radius-control);
+    color: var(--color-muted);
+    font-size: 12px;
+    font-weight: 700;
+}
+
+.distribution-money > span:first-child { color: var(--color-label); font-size: 18px; }
+.distribution-money:focus-within { border-color: var(--color-label); box-shadow: 0 0 0 2px var(--color-primary-focus); }
+.distribution-money input, .distribution-money input:focus {
+    min-width: 0;
+    min-height: 48px;
+    padding: 0;
+    font-size: 19px;
+    font-weight: 700;
+    font-variant-numeric: tabular-nums;
+    border: 0;
+    outline: 0;
+    background: transparent;
+}
+
+.distribution-error {
+    margin: 0;
+    padding: 12px;
+    background: var(--color-danger-bg);
+    color: var(--color-danger-dark);
+    font-size: 14px;
+    border-radius: var(--radius-control);
+}
+
+.distribution-results { scroll-margin-top: 88px; }
+.distribution-results .panel-heading { justify-content: space-between; }
+.distribution-count {
+    color: var(--color-label);
+    background: var(--color-primary-soft);
+    padding: 4px 10px;
+    border-radius: 20px;
+    font-size: 12px;
+}
+
+.distribution-total, .distribution tfoot td { font-size: 18px; color: var(--color-label); }
+.distribution-empty {
+    display: grid;
+    min-height: 354px;
+    padding: 32px;
+    place-items: center;
+    align-content: center;
+    text-align: center;
+}
+
+.distribution-empty svg { width: 112px; height: auto; margin-bottom: 18px; color: var(--color-border-control); }
+.distribution-paper { fill: var(--color-surface-subtle); }
+.distribution-accent { stroke: var(--color-primary); fill: var(--color-primary-soft); }
+.distribution-empty h3 { margin: 0 0 7px; font-size: 18px; }
+.distribution-empty p { margin: 0; max-width: 39ch; color: var(--color-muted); font-size: 14px; }
+
+.distribution .table-wrap { max-height: min(54vh, 660px); overflow: auto; }
+.distribution table { min-width: 0; width: 100%; table-layout: fixed; font-size: 14px; }
+.distribution :is(td, th) { padding: 15px 13px; white-space: normal; overflow-wrap: anywhere; }
+.distribution thead th { position: sticky; top: 0; background: var(--color-surface-subtle); }
+.distribution tr > :first-child:not([colspan]) { text-align: center; width: 54px; color: var(--color-muted); }
+.distribution tr > :last-child { width: 146px; text-align: right; font-variant-numeric: tabular-nums; font-weight: 700; }
+.distribution tr > :nth-child(2) { font-weight: 600; }
+.distribution td small { display: block; font-size: 12px; margin-top: 3px; color: var(--color-muted); }
+.distribution td .is-saved { color: var(--color-success); }
+.distribution td .is-error { color: var(--color-danger-dark); }
+.distribution tfoot { background: var(--color-surface-subtle); }
+.distribution tfoot th { text-align: right; }
+.distribution-note { margin: 18px 22px 0; }
+.distribution-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 10px; padding: 18px 22px 22px; }
+.distribution-status { font-size: 14px; margin: 0 22px 20px; font-weight: 600; }
+.distribution-status:empty { margin: 0; }
+.distribution-status.is-error { color: var(--color-danger-dark); }
+
+@media (max-width: 1199px) {
+    .distribution { grid-template-columns: minmax(0, 1fr); gap: 18px; }
+    .distribution-settings form { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .distribution-settings .button { align-self: center; }
+    .distribution-error { grid-column: 1 / -1; order: 1; }
+    .distribution-empty { min-height: 235px; padding: 20px; }
+}
+
+@media (max-width: 680px) {
+    .distribution-settings form { grid-template-columns: minmax(0, 1fr); gap: 14px; padding: 18px; }
+    .distribution .panel-heading { min-height: 60px; padding: 16px 18px; }
+    .distribution .table-wrap { max-height: 57vh; }
+    .distribution :is(table, tbody, tfoot) { display: block; }
+    .distribution thead { position: absolute; clip-path: inset(50%); width: 1px; height: 1px; overflow: hidden; }
+    .distribution tbody tr { display: grid; grid-template-columns: 32px minmax(0, 1fr); padding: 12px 16px; gap: 6px; border-bottom: 1px solid var(--color-border); }
+    .distribution tr > :first-child:not([colspan]) { width: auto; text-align: left; grid-row: 1 / span 3; }
+    .distribution tr > :last-child { width: auto; text-align: left; }
+    .distribution :is(td, th) { display: block; padding: 0; border: 0; }
+    .distribution tbody td:nth-child(3)::before { content: 'Para '; color: var(--color-muted); }
+    .distribution tfoot tr { display: flex; align-items: center; justify-content: space-between; padding: 14px 18px; gap: 10px; }
+    .distribution-actions .button { width: 100%; }
+}

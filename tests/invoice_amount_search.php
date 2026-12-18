@@ -26,7 +26,7 @@ try {
         id INT PRIMARY KEY, fecha DATETIME, serie VARCHAR(20), folio VARCHAR(50),
         total_iva DECIMAL(18,2), uuid VARCHAR(100), token VARCHAR(100), status VARCHAR(50),
         status_error TEXT, status_pago VARCHAR(50), id_pago INT, metodo_pago INT,
-        forma_pago INT, nombre INT, razon INT, id_clave_corta INT, usuario_crea INT, sello_sat TEXT NULL
+        forma_pago INT, nombre INT, razon INT, id_clave_corta INT, usuario_crea INT, sello_sat TEXT NULL, cuadrado INT
     )');
 
     $pdo->exec("INSERT INTO clientes VALUES (1, 'Cliente de prueba', 'cliente@example.test')");
@@ -36,7 +36,7 @@ try {
     $pdo->exec("INSERT INTO metodos_pago VALUES (1, 'PUE')");
     $pdo->exec("INSERT INTO usuarios VALUES (1, 'Operador')");
     $pdo->exec("INSERT INTO facturas VALUES
-        (700001, '2026-11-20 10:00:00', 'A', 'F-100', 456321.34, 'UUID-PRUEBA', '', '', '', 'Pagado', 0, 1, 1, 1, 1, 1, 1, 'SELLO')");
+        (700001, '2026-11-20 10:00:00', 'A', 'F-100', 456321.34, 'UUID-PRUEBA', '', '', '', 'Pagado', 0, 1, 1, 1, 1, 1, 1, 'SELLO', NULL)");
 
     $repository = new InvoiceRepository($pdo);
     foreach (['456321.34', '456,321.34', '$456,321.34'] as $search) {
@@ -48,9 +48,9 @@ try {
         'La búsqueda textual existente debe conservarse.');
 
     $pdo->exec("INSERT INTO facturas VALUES
-        (700002, '2026-11-01 00:00:00', 'A', 'F-101', 100.00, NULL, '', '', '', '', 0, 1, 1, 1, 1, 1, 1, NULL),
-        (700003, '2026-12-02 10:00:00', 'A', 'F-102', 100.00, NULL, '', '', '', '', 0, 1, 1, 1, 1, 1, 1, ''),
-        (700008, '2026-10-31 23:59:59', 'A', 'F-107', 100.00, NULL, '', '', '', '', 0, 1, 1, 1, 1, 1, NULL, NULL)");
+        (700002, '2026-11-01 00:00:00', 'A', 'F-101', 100.00, NULL, '', '', '', '', 0, 1, 1, 1, 1, 1, 1, NULL, NULL),
+        (700003, '2026-12-02 10:00:00', 'A', 'F-102', 100.00, NULL, '', '', '', '', 0, 1, 1, 1, 1, 1, 1, '', NULL),
+        (700008, '2026-10-31 23:59:59', 'A', 'F-107', 100.00, NULL, '', '', '', '', 0, 1, 1, 1, 1, 1, NULL, NULL, NULL)");
     $ids = static fn (array $rows): array => array_map('intval', array_column($rows, 'id'));
     $assert($ids($repository->page('', 1, pendingStampOnly: true)['rows']) === [700002],
         'Pendientes debe exigir sello SAT NULL desde el 1 de noviembre inclusive.');
@@ -62,10 +62,10 @@ try {
         'El filtro de pendientes debe conservarse al exportar, incluso fuera de los últimos diez días.');
 
     $pdo->exec("INSERT INTO facturas VALUES
-        (700004, '2026-11-30 10:00:00', 'A', 'F-103', 100.00, NULL, '', '', '', '', 0, 1, 1, 1, 1, 1, NULL, NULL),
-        (700005, '2026-12-04 10:00:00', 'A', 'F-104', 100.00, 'UUID-AUTO', '', '', '', '', 0, 1, 1, 1, 1, 1, NULL, 'SELLO'),
-        (700006, '2026-12-03 10:00:00', 'A', 'F-105', 100.00, NULL, '', '', '', '', 0, 1, 1, 1, 1, 1, 0, NULL),
-        (700007, '2026-12-05 10:00:00', 'A', 'F-106', 101.00, NULL, '', '', '', '', 0, 1, 1, 1, 1, 1, NULL, NULL)");
+        (700004, '2026-11-30 10:00:00', 'A', 'F-103', 100.00, NULL, '', '', '', '', 0, 1, 1, 1, 1, 1, NULL, NULL, NULL),
+        (700005, '2026-12-04 10:00:00', 'A', 'F-104', 100.00, 'UUID-AUTO', '', '', '', '', 0, 1, 1, 1, 1, 1, NULL, 'SELLO', NULL),
+        (700006, '2026-12-03 10:00:00', 'A', 'F-105', 100.00, NULL, '', '', '', '', 0, 1, 1, 1, 1, 1, 0, NULL, NULL),
+        (700007, '2026-12-05 10:00:00', 'A', 'F-106', 101.00, NULL, '', '', '', '', 0, 1, 1, 1, 1, 1, NULL, NULL, NULL)");
     $assert($ids($repository->page('', 1, automaticOnly: true)['rows']) === [700008, 700007, 700005, 700004],
         'Automáticas debe aceptar solo usuario_crea NULL y conservar el historial al quitar Pendientes.');
     $assert($ids($repository->exportRows('', pendingStampOnly: true, automaticOnly: true)) === [700007, 700004],

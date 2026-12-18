@@ -282,7 +282,13 @@ if ($knownMovement && !$movement) {
 }
 $movementAction = $movement['action'] ?? null;
 $invoiceView = (string) ($_GET['invoice'] ?? '');
-$invoiceModule = in_array($invoiceView, ['list', 'create', 'complements'], true);
+$invoiceModule = in_array($invoiceView, ['list', 'create', 'complements', 'desahogo'], true);
+$invoiceTitle = match ($invoiceView) {
+    'create' => 'Crear factura',
+    'complements' => 'Complementos asociados',
+    'desahogo' => 'Desahogo facturas',
+    default => 'Facturas',
+};
 $invoiceReconciliationDay = $invoiceView === 'create' && is_string($_GET['reconciliation_day'] ?? null)
     ? $_GET['reconciliation_day'] : null;
 $invoicePendingOnly = $invoiceView === 'list' && ($_GET['pending'] ?? '') === '1';
@@ -749,6 +755,46 @@ if ($companyView === 'analyze' && in_array((string) ($_GET['data'] ?? ''), ['par
     } catch (Throwable $exception) {
         http_response_code(422);
         echo json_encode(['ok' => false, 'message' => $exception->getMessage()], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+    }
+    exit;
+}
+
+if ($invoiceView === 'desahogo' && $_SERVER['REQUEST_METHOD'] === 'POST') {
+    header('Content-Type: application/json; charset=UTF-8');
+    header('Cache-Control: no-store');
+    try {
+        verify_csrf();
+        $distribution = new App\InvoiceDistributionService(db(), current_operator_id());
+        $_SESSION['invoice_distributions'] ??= [];
+        $data = match ($_POST['action'] ?? '') {
+            'distribution_preview' => $distribution->preview(
+                filter_var($_POST['issuer'] ?? '', FILTER_VALIDATE_INT) ?: 0,
+                filter_var($_POST['receiver'] ?? '', FILTER_VALIDATE_INT) ?: 0,
+                is_string($_POST['amount'] ?? null) ? $_POST['amount'] : '',
+                $_SESSION['invoice_distributions']
+            ),
+            'distribution_save' => ['id' => $distribution->saveItem(
+                is_string($_POST['batch'] ?? null) ? $_POST['batch'] : '',
+                (int) filter_var($_POST['index'] ?? '', FILTER_VALIDATE_INT, ['options' => ['default' => -1]]),
+                $_SESSION['invoice_distributions']
+            )],
+            default => throw new RuntimeException('Acción de desahogo no válida.'),
+        };
+        if (isset($data['id'])) {
+            $batch = $_SESSION['invoice_distributions'][$_POST['batch']];
+            $count = count($batch['amounts']);
+            if (count($batch['saved']) === $count) {
+                flash('success', $count === 1 ? 'Se guardó una factura pendiente de desahogo.'
+                    : "Se guardaron {$count} facturas pendientes de desahogo.");
+            }
+        }
+        echo json_encode(['ok' => true, 'data' => $data], JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE);
+    } catch (Throwable $e) {
+        $internal = !$e instanceof RuntimeException || $e instanceof PDOException;
+        if ($internal) error_log('Desahogo de facturas: ' . $e->getMessage());
+        http_response_code($internal ? 500 : 422);
+        echo json_encode(['ok' => false, 'message' => $internal
+            ? 'No se pudo completar la operación. Intenta de nuevo.' : $e->getMessage()]);
     }
     exit;
 }
@@ -1408,13 +1454,16 @@ $passkeys = $securityModule ? passkey_repository()->publicCredentialsForUser(cur
     <link rel="icon" href="assets/favicon.ico?v=20261119" sizes="any">
     <link rel="icon" type="image/png" sizes="32x32" href="assets/favicon-32.png?v=20261119">
     <link rel="apple-touch-icon" sizes="180x180" href="assets/apple-touch-icon.png?v=20261119">
-    <title><?= e($devModule ? $xmlImportLabel : ($securityModule ? 'Llaves de acceso' : ($statistic['label'] ?? ($groupModule ? ($groupData['nombre'] ?? 'Grupos') : ($companyModule ? ($companyData['razon'] ?? 'Empresas') : ($complementModule ? ($complementView === 'create' ? 'Nuevo complemento de pago' : ($complementView === 'detail' ? 'Facturas asociadas al complemento' : 'Complementos de pago')) : ($invoiceModule ? ($invoiceView === 'create' ? 'Crear factura' : ($invoiceView === 'complements' ? 'Complementos asociados' : 'Facturas')) : ($catalog['label'] ?? $report['label'] ?? $movement['label'] ?? 'Sistema 14')))))))) ?> · Sistema 14</title>
+    <title><?= e($devModule ? $xmlImportLabel : ($securityModule ? 'Llaves de acceso' : ($statistic['label'] ?? ($groupModule ? ($groupData['nombre'] ?? 'Grupos') : ($companyModule ? ($companyData['razon'] ?? 'Empresas') : ($complementModule ? ($complementView === 'create' ? 'Nuevo complemento de pago' : ($complementView === 'detail' ? 'Facturas asociadas al complemento' : 'Complementos de pago')) : ($invoiceModule ? $invoiceTitle : ($catalog['label'] ?? $report['label'] ?? $movement['label'] ?? 'Sistema 14')))))))) ?> · Sistema 14</title>
     <!-- Restaurar el tema antes de mostrar los componentes. -->
     <script src="<?= e(versioned_asset('assets/theme.js')) ?>"></script>
     <link rel="stylesheet" href="<?= e(versioned_asset('assets/theme.css')) ?>">
     <link rel="stylesheet" href="<?= e(versioned_asset('assets/app.css')) ?>">
     <link rel="stylesheet" href="<?= e(versioned_asset('assets/chat.css')) ?>">
     <link rel="stylesheet" href="<?= e(versioned_asset('assets/dark.css')) ?>" media="screen">
+    <?php if ($invoiceView === 'desahogo'): ?>
+        <link rel="stylesheet" href="<?= e(versioned_asset('assets/invoice-distribution.css')) ?>">
+    <?php endif; ?>
 </head>
 <body class="<?= $companyModule ? 'company-module' : '' ?><?= $companyView === 'list' ? ' company-directory-module' : '' ?><?= $companyView === 'detail' ? ' company-detail-module' : '' ?>">
 <a class="skip-link" href="#main-content">Saltar al contenido</a>
@@ -1474,6 +1523,7 @@ $passkeys = $securityModule ? passkey_repository()->publicCredentialsForUser(cur
             <summary><span><span class="nav-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3h10l3 3v15H6V3Zm10 0v4h4M9 11h6m-6 4h6m-6 4h4"/></svg></span> Facturación</span><span class="chevron"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="m6 8 4 4 4-4"/></svg></span></summary>
             <div class="catalog-links">
                 <a class="<?= $invoiceView === 'list' ? 'active' : '' ?>" href="?invoice=list"><span></span>Facturas</a>
+                <?php if ($clientPortal === null): ?><a class="<?= $invoiceView === 'desahogo' ? 'active' : '' ?>" href="?invoice=desahogo"><span></span>Desahogo facturas</a><?php endif; ?>
                 <a class="<?= $complementModule ? 'active' : '' ?>" href="?complement=list"><span></span>Complementos de pago</a>
                 <?php if ($clientPortal === null): ?><a class="<?= $isManualReconciliation ? 'active' : '' ?>" href="?movement=consiliador-manual"><span></span>Consiliador manual</a><?php endif; ?>
             </div>
@@ -1554,7 +1604,8 @@ $passkeys = $securityModule ? passkey_repository()->publicCredentialsForUser(cur
     <header class="topbar">
         <div class="topbar-copy">
             <p class="eyebrow"><?= $devModule ? 'Herramientas de desarrollo' : ($securityModule ? 'Seguridad de la cuenta' : ($statisticsModule ? 'Análisis operativo' : ($groupModule ? 'Carteras agrupadas' : ($companyModule ? 'Tesorería por empresa' : ($invoiceModule || $complementModule ? 'Facturación CFDI' : ($report || in_array($movementKey, ['totales', 'stp'], true) ? 'Consulta y análisis' : ($movement ? 'Operación' : 'Administración'))))))) ?></p>
-            <h1><?= e($devModule ? $xmlImportLabel : ($securityModule ? 'Llaves de acceso' : ($statistic['label'] ?? ($groupModule ? ($groupData['nombre'] ?? 'Grupos de carteras') : ($companyModule ? ($companyData['razon'] ?? 'Panel de empresas') : ($complementModule ? ($complementView === 'create' ? 'Nuevo complemento de pago' : ($complementView === 'detail' ? 'Facturas asociadas al complemento' : 'Complementos de pago')) : ($invoiceModule ? ($invoiceView === 'create' ? 'Crear factura' : ($invoiceView === 'complements' ? 'Complementos asociados' : 'Facturas')) : ($catalog['label'] ?? $report['label'] ?? ($movementAction === 'transfer' && $action === 'form' ? 'Nuevo traspaso' : ($movement['label'] ?? 'Panel principal')))))))))) ?></h1>
+            <h1><?= e($devModule ? $xmlImportLabel : ($securityModule ? 'Llaves de acceso' : ($statistic['label'] ?? ($groupModule ? ($groupData['nombre'] ?? 'Grupos de carteras') : ($companyModule ? ($companyData['razon'] ?? 'Panel de empresas') : ($complementModule ? ($complementView === 'create' ? 'Nuevo complemento de pago' : ($complementView === 'detail' ? 'Facturas asociadas al complemento' : 'Complementos de pago')) : ($invoiceModule ? $invoiceTitle : ($catalog['label'] ?? $report['label'] ?? ($movementAction === 'transfer' && $action === 'form' ? 'Nuevo traspaso' : ($movement['label'] ?? 'Panel principal')))))))))) ?></h1>
+            <?php if ($invoiceView === 'desahogo'): ?><p class="topbar-description">Distribuye el monto en facturas internas de $40,000 a $400,000 cada una.</p><?php endif; ?>
             <?php if ($dashboardModule): ?><p class="topbar-description">Visión general de saldos, movimientos y carteras de clientes del sistema.</p><?php endif; ?>
             <?php if ($securityModule): ?><p class="topbar-description">Administra los dispositivos que pueden autenticar tu cuenta sin contraseña.</p><?php endif; ?>
         </div>
@@ -2054,7 +2105,9 @@ $passkeys = $securityModule ? passkey_repository()->publicCredentialsForUser(cur
             </section>
         <?php endif; ?>
     <?php elseif ($invoiceModule): ?>
-        <?php if ($invoiceView === 'create'): ?>
+        <?php if ($invoiceView === 'desahogo'): ?>
+            <?php require APP_ROOT . '/views/invoice-distribution.php'; ?>
+        <?php elseif ($invoiceView === 'create'): ?>
             <?php
             $invoiceData = invoice_repository()->formData();
             $invoiceInitialCompanyId = (int) ($invoicePaymentPrefill['company_id'] ?? 0);
@@ -2219,7 +2272,7 @@ $passkeys = $securityModule ? passkey_repository()->publicCredentialsForUser(cur
                         <?php if ($invoiceSearch !== '' || $invoiceFrom !== '' || $invoiceTo !== ''): ?><a class="button subtle" href="?<?= e(http_build_query($invoiceClearSearch)) ?>">Limpiar</a><?php endif; ?>
                     </form>
                 </div>
-                <div class="table-wrap"><table class="movement-table invoice-table document-table"><thead><tr><th>ID / folio</th><th>Emisor</th><th>Receptor</th><th>Pago</th><th>Saldo pendiente</th><th>Total</th><th>Fecha</th><th>Estado fiscal / acciones</th></tr></thead><tbody><?php foreach ($invoiceResult['rows'] as $row): ?><?php $invoiceStamped = trim((string) ($row['uuid'] ?? '')) !== ''; $canStampInvoice = $clientPortal === null || $clientPortal->canIssue((int) $row['company_id']); ?><tr data-record-row data-record-kind="invoice" data-record-id="<?= e($row['id']) ?>">
+                <div class="table-wrap"><table class="movement-table invoice-table document-table"><thead><tr><th>ID / folio</th><th>Emisor</th><th>Receptor</th><th>Pago</th><th>Saldo pendiente</th><th>Total</th><th>Fecha</th><th>Estado fiscal / acciones</th></tr></thead><tbody><?php foreach ($invoiceResult['rows'] as $row): ?><?php $invoiceStamped = trim((string) ($row['uuid'] ?? '')) !== ''; $distributionPending = App\InvoiceDistributionService::pending($row); $canStampInvoice = !$distributionPending && ($clientPortal === null || $clientPortal->canIssue((int) $row['company_id'])); ?><tr data-record-row data-record-kind="invoice" data-record-id="<?= e($row['id']) ?>">
                     <td><span class="movement-cell-main">#<?= e($row['id']) ?></span><span class="movement-cell-secondary"><?= e(($row['serie'] ?? '') . ($row['folio'] ?? '')) ?></span></td>
                     <td><span class="movement-cell-main"><?= e($row['empresa']) ?></span><span class="movement-cell-secondary"><?= e($row['usuario']) ?></span></td>
                     <td><span class="movement-cell-main"><?= e($row['cliente']) ?></span><span class="movement-cell-secondary"><?= e($row['rfc']) ?> · <?= e($row['receptor']) ?></span></td>
@@ -2246,7 +2299,7 @@ $passkeys = $securityModule ? passkey_repository()->publicCredentialsForUser(cur
                     </td>
                     <td><?= e(report_value($row['total_iva'], 'money')) ?></td>
                     <td><time class="movement-cell-main" datetime="<?= e($row['fecha']) ?>"><?= e(display_date($row['fecha'], true)) ?></time></td>
-                    <td><span class="movement-cell-secondary"><?= e($row['uuid'] ?: ($row['status_error'] ?: '—')) ?></span>
+                    <td><span class="movement-cell-secondary"><?= e($distributionPending ? 'Desahogo pendiente' : ($row['uuid'] ?: ($row['status_error'] ?: '—'))) ?></span>
                         <div class="record-action-controls">
                             <button type="button" class="record-menu-trigger" data-record-menu-trigger aria-label="Abrir acciones de la factura #<?= e($row['id']) ?>">•••</button>
                             <div class="record-action-source" hidden>
@@ -6172,6 +6225,7 @@ $passkeys = $securityModule ? passkey_repository()->publicCredentialsForUser(cur
 <script src="<?= e(versioned_asset('assets/chat.js')) ?>"></script>
 <script src="assets/company-directory.js"></script>
 <script src="assets/searchable-select.js"></script>
+<?php if ($invoiceView === 'desahogo'): ?><script src="<?= e(versioned_asset('assets/invoice-distribution.js')) ?>"></script><?php endif; ?>
 <script src="<?= e(versioned_asset('assets/manual-email.js')) ?>"></script>
 <?php if ($movementKey === 'notificador'): ?><script src="assets/payment-notifier.js"></script><?php endif; ?>
 <script src="assets/transfer.js"></script>

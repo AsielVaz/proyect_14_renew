@@ -231,6 +231,7 @@ function auth_forget_identity(): void
         $_SESSION['id_cliente_14'],
         $_SESSION['nombre'],
         $_SESSION['daily_login_message'],
+        $_SESSION['invoice_distributions'],
         $_SESSION['webauthn_challenges']
     );
 }
