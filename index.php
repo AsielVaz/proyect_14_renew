@@ -848,7 +848,7 @@ if ($complementModule && isset($_GET['data'])) {
     exit;
 }
 
-if ($report && ($_GET['export'] ?? '') === 'csv') {
+if ($report && ($report['exportCsv'] ?? true) && ($_GET['export'] ?? '') === 'csv') {
     $exportResult = report_repository()->run($reportKey, $report, $_GET, 1, 25, true);
     $fileName = 'reporte-' . $reportKey . '-' . date('Y-m-d') . '.csv';
     header('Content-Type: text/csv; charset=UTF-8');
@@ -3068,6 +3068,11 @@ $passkeys = $securityModule ? passkey_repository()->publicCredentialsForUser(cur
         <?php
         $reportPage = max(1, (int) ($_GET['page'] ?? 1));
         $reportResult = report_repository()->run($reportKey, $report, $_GET, $reportPage);
+        $reportTableClass = match ($reportKey) {
+            'log-general' => 'general-log-table',
+            'ingreso-stp' => 'stp-income-table',
+            default => '',
+        };
         $queryValues = ['report' => $reportKey, 'q' => (string) ($_GET['q'] ?? '')];
         if ($report['dateFilter'] ?? false) {
             $queryValues['from'] = (string) ($_GET['from'] ?? date('Y-m-01'));
@@ -3078,7 +3083,7 @@ $passkeys = $securityModule ? passkey_repository()->publicCredentialsForUser(cur
             <p><?= e($report['description']) ?></p>
             <div>
                 <?php if ($reportKey === 'banking' && BankingEditorService::isAllowed((string) (current_user()['type'] ?? ''))): ?><a class="button primary" href="?banking=editor">Editar porcentajes</a><?php endif; ?>
-                <a class="button" href="?<?= e(http_build_query($queryValues + ['export' => 'csv'])) ?>">Exportar CSV</a>
+                <?php if ($report['exportCsv'] ?? true): ?><a class="button" href="?<?= e(http_build_query($queryValues + ['export' => 'csv'])) ?>">Exportar CSV</a><?php endif; ?>
             </div>
         </section>
         <section class="panel report-panel">
@@ -3095,14 +3100,14 @@ $passkeys = $securityModule ? passkey_repository()->publicCredentialsForUser(cur
                 </form>
             </div>
             <div class="table-wrap">
-                <table class="report-table<?= $reportKey === 'log-general' ? ' general-log-table' : '' ?>">
+                <table class="<?= e(trim('report-table ' . $reportTableClass)) ?>">
                     <thead><tr><?php foreach ($report['columns'] as $column): ?><th><?= e(is_array($column) ? $column['label'] : $column) ?></th><?php endforeach; ?></tr></thead>
                     <tbody>
                     <?php foreach ($reportResult['rows'] as $row): ?>
                         <tr class="<?= ($row['estado'] ?? '') === 'Fuera de rango' ? 'row-warning' : '' ?>">
                             <?php foreach ($report['columns'] as $columnKey => $column): ?>
                                 <?php $format = is_array($column) ? ($column['format'] ?? 'text') : 'text'; ?>
-                                <td<?= $reportKey === 'log-general' ? ' data-label="' . e(is_array($column) ? $column['label'] : $column) . '"' : '' ?>><?= e(display_field_value((string) $columnKey, $row[$columnKey] ?? null, $format)) ?></td>
+                                <td<?= $reportTableClass !== '' ? ' data-label="' . e(is_array($column) ? $column['label'] : $column) . '"' : '' ?>><?= e(display_field_value((string) $columnKey, $row[$columnKey] ?? null, $format)) ?></td>
                             <?php endforeach; ?>
                         </tr>
                     <?php endforeach; ?>

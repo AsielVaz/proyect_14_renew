@@ -231,6 +231,12 @@ final class ReportRepository
             LEFT JOIN facturas_complementos chat_complemento ON chat_complemento.id = rfp.id_factura_com';
 
         return match ($key) {
+            'ingreso-stp' => [
+                'SELECT id, fechaOperacion, claveRastreo, nombreOrdenante, cuentaOrdenante,
+                        nombreBeneficiario, cuentaBeneficiario, monto
+                 FROM stp_operaciones',
+                [], '`fechaOperacion` DESC, `id` DESC',
+            ],
             'accesos' => [
                 'SELECT id, usuario, tipo AS resultado, tipo AS evento, tiempo_conexion AS metodo,
                         agent AS dispositivo, ip, fecha, hora_i, agent AS detalle, activa

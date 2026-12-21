@@ -9,6 +9,20 @@ final class Reports
     public static function all(): array
     {
         return [
+            'ingreso-stp' => [
+                'label' => 'Reportes de ingreso STP',
+                'description' => 'Operaciones de ingreso registradas por STP.',
+                'exportCsv' => false,
+                'columns' => [
+                    'fechaOperacion' => ['label' => 'Fecha', 'format' => 'date'],
+                    'claveRastreo' => 'Clave de rastreo',
+                    'nombreOrdenante' => 'Nombre del ordenante',
+                    'cuentaOrdenante' => 'Cuenta del ordenante',
+                    'nombreBeneficiario' => 'Nombre del beneficiario',
+                    'cuentaBeneficiario' => 'Cuenta del beneficiario',
+                    'monto' => ['label' => 'Monto', 'format' => 'money'],
+                ],
+            ],
             'accesos' => [
                 'label' => 'Acceso al sistema',
                 'description' => 'Inicios correctos, errores, bloqueos y vencimientos con su explicación técnica.',

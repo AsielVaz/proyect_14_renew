@@ -2102,13 +2102,12 @@ tbody tr:hover {
     white-space: normal;
 }
 
-.general-log-table {
+:is(.general-log-table, .stp-income-table) {
     table-layout: fixed;
     white-space: normal;
 }
 
-.general-log-table th,
-.general-log-table td {
+:is(.general-log-table, .stp-income-table) :is(th, td) {
     overflow-wrap: anywhere;
 }
 
@@ -2117,36 +2116,35 @@ tbody tr:hover {
 }
 
 @media (max-width: 600px) {
-    .general-log-table thead {
+    :is(.general-log-table, .stp-income-table) thead {
         position: absolute;
         clip-path: inset(50%);
     }
 
-    .general-log-table,
-    .general-log-table tbody,
-    .general-log-table tr {
+    :is(.general-log-table, .stp-income-table),
+    :is(.general-log-table, .stp-income-table) :is(tbody, tr) {
         display: block;
     }
 
-    .general-log-table tr {
+    :is(.general-log-table, .stp-income-table) tr {
         padding: 12px 16px;
         border-bottom: 1px solid var(--color-border);
     }
 
-    .general-log-table td {
+    :is(.general-log-table, .stp-income-table) td {
         display: block;
         max-width: none;
         padding: 4px 0;
         border: 0;
     }
 
-    .general-log-table td[data-label] {
+    :is(.general-log-table, .stp-income-table) td[data-label] {
         display: grid;
         grid-template-columns: 7em minmax(0, 1fr);
         gap: 8px;
     }
 
-    .general-log-table td[data-label]::before {
+    :is(.general-log-table, .stp-income-table) td[data-label]::before {
         content: attr(data-label);
         color: var(--color-muted);
         font-weight: 600;
