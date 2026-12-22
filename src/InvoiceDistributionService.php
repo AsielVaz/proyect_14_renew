@@ -12,7 +12,7 @@ use Throwable;
 final class InvoiceDistributionService
 {
     public const CLIENT = 13;
-    private const PROCESS_USER = 10051;
+    public const PROCESS_USER = 10051;
     private const PRODUCT = 3752;
     private const DESCRIPTION = 'Analizadores y monitores de gas';
     private const MIN_CENTS = 4_000_000;

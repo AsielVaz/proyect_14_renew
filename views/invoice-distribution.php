@@ -77,7 +77,7 @@ $recipients = invoice_repository()->receivers(InvoiceDistributionService::CLIENT
             </div>
             <p class="distribution-note">Se guardarán sin timbrar, con el concepto provisional 3752. El proceso posterior asignará los conceptos reales.</p>
             <form class="distribution-actions" method="post" action="?invoice=desahogo" data-confirm="" data-confirm-title="Guardar facturas" data-confirm-accept="Confirmar guardado">
-                <a href="?invoice=list" class="button">Ver facturas</a>
+                <a href="?invoice=area-desahogo" class="button">Ver facturas</a>
                 <button type="submit" class="button primary">
                     <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 3h12l4 4v12a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2ZM7 3v6h9V3M7 21v-8h10v8"/></svg>
                     <span>Guardar facturas</span>

@@ -282,16 +282,21 @@ if ($knownMovement && !$movement) {
 }
 $movementAction = $movement['action'] ?? null;
 $invoiceView = (string) ($_GET['invoice'] ?? '');
-$invoiceModule = in_array($invoiceView, ['list', 'create', 'complements', 'desahogo'], true);
+$invoiceDistributionArea = $invoiceView === 'area-desahogo';
+$invoiceListView = $invoiceView === 'list' || $invoiceDistributionArea;
+$invoiceModule = $invoiceListView || in_array($invoiceView, ['create', 'complements', 'desahogo'], true);
+$invoiceCreatedBy = $invoiceDistributionArea ? App\InvoiceDistributionService::PROCESS_USER : null;
+$invoiceListReturn = $invoiceDistributionArea ? '?' . http_build_query($_GET) : '?invoice=list';
 $invoiceTitle = match ($invoiceView) {
     'create' => 'Crear factura',
     'complements' => 'Complementos asociados',
     'desahogo' => 'Desahogo facturas',
+    'area-desahogo' => 'Área de desahogo',
     default => 'Facturas',
 };
 $invoiceReconciliationDay = $invoiceView === 'create' && is_string($_GET['reconciliation_day'] ?? null)
     ? $_GET['reconciliation_day'] : null;
-$invoicePendingOnly = $invoiceView === 'list' && ($_GET['pending'] ?? '') === '1';
+$invoicePendingOnly = $invoiceListView && ($_GET['pending'] ?? '') === '1';
 $invoiceAutomaticOnly = $invoiceView === 'list' && ($_GET['automatic'] ?? '') === '1';
 $invoicePaymentStates = [
     'settled' => 'Facturas liquidadas',
@@ -299,10 +304,10 @@ $invoicePaymentStates = [
     'no_payments' => 'Facturas sin pagos',
 ];
 $requestedPaymentStatus = $_GET['payment_status'] ?? (($_GET['without_payment'] ?? '') === '1' ? 'no_payments' : '');
-$invoicePaymentStatus = $invoiceView === 'list' && in_array($requestedPaymentStatus, array_keys($invoicePaymentStates), true)
+$invoicePaymentStatus = $invoiceListView && in_array($requestedPaymentStatus, array_keys($invoicePaymentStates), true)
     ? $requestedPaymentStatus : '';
 $requestedPaymentMethod = $_GET['payment_method'] ?? '';
-$invoicePaymentMethod = $invoiceView === 'list' && is_string($requestedPaymentMethod)
+$invoicePaymentMethod = $invoiceListView && is_string($requestedPaymentMethod)
     && isset(App\InvoiceRepository::PAYMENT_METHODS[$requestedPaymentMethod]) ? $requestedPaymentMethod : '';
 $complementView = (string) ($_GET['complement'] ?? '');
 $complementModule = in_array($complementView, ['list', 'create', 'detail'], true);
@@ -483,13 +488,13 @@ if ($_SERVER['REQUEST_METHOD'] === 'GET' && ($_GET['export'] ?? '') === 'xlsx' &
 }
 
 if ($_SERVER['REQUEST_METHOD'] === 'GET' && ($_GET['export'] ?? '') === 'xlsx'
-    && (($invoiceModule && $invoiceView === 'list') || ($complementModule && $complementView === 'list'))) {
+    && ($invoiceListView || ($complementModule && $complementView === 'list'))) {
     try {
         $search = mb_substr(trim((string) ($_GET['q'] ?? '')), 0, 160);
         [$dateFrom, $dateTo] = filter_date_range($_GET['from'] ?? '', $_GET['to'] ?? '');
-        if ($invoiceModule) {
+        if ($invoiceListView) {
             $sourceRows = invoice_repository()->exportRows(
-                $search, $dateFrom, $dateTo, $invoicePendingOnly, $invoiceAutomaticOnly, $invoicePaymentStatus, $invoicePaymentMethod
+                $search, $dateFrom, $dateTo, $invoicePendingOnly, $invoiceAutomaticOnly, $invoicePaymentStatus, $invoicePaymentMethod, $invoiceCreatedBy
             );
             $headers = [
                 'id' => 'ID', 'fecha' => 'Fecha', 'serie' => 'Serie', 'folio' => 'Folio',
@@ -514,8 +519,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'GET' && ($_GET['export'] ?? '') === 'xlsx'
                 'estado_fiscal' => (string) (($row['status'] ?? '') ?: (($row['uuid'] ?? '') !== '' ? 'Timbrada' : (($row['status_error'] ?? '') ?: 'Pendiente'))),
                 'usuario' => (string) ($row['usuario'] ?? ''),
             ], $sourceRows);
-            $sheet = 'Facturas';
-            $fileName = 'facturas-' . date('Y-m-d') . '.xlsx';
+            $sheet = $invoiceDistributionArea ? 'Área de desahogo' : 'Facturas';
+            $fileName = ($invoiceDistributionArea ? 'area-desahogo-' : 'facturas-') . date('Y-m-d') . '.xlsx';
         } else {
             $sourceRows = payment_complement_repository()->exportRows($search, $dateFrom, $dateTo);
             $headers = [
@@ -1006,7 +1011,7 @@ try {
                     $message .= ' La factura quedó timbrada, pero el correo automático no pudo completarse: ' . $emailException->getMessage();
                 }
                 flash('success', $stampOnSave ? 'Factura #' . $invoiceId . ' guardada. ' . $message : $message);
-                $stampRedirect = $stampOnSave ? '?invoice=list&q=' . $invoiceId : '?invoice=list';
+                $stampRedirect = $stampOnSave ? '?invoice=list&q=' . $invoiceId : $invoiceListReturn;
                 if ($invoiceStampJson) {
                     header('Content-Type: application/json; charset=UTF-8');
                     echo json_encode(['ok' => true, 'redirect' => $stampRedirect], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
@@ -1023,11 +1028,19 @@ try {
                     throw new RuntimeException((string) $result['message']);
                 }
                 flash('success', 'Se prepararon el PDF y el XML de Sistema 14 para el correo del cliente. ' . ($result['message'] ?? ''));
-                redirect('?invoice=list');
+                redirect($invoiceListReturn);
+            } elseif ($postAction === 'invoice_reprocess_ai' && $invoicePendingOnly) {
+                $invoiceId = filter_var($_POST['id'] ?? null, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
+                if ($invoiceId === false) {
+                    throw new RuntimeException('Selecciona una factura pendiente válida.');
+                }
+                invoice_repository()->reprocessPendingAi($invoiceId);
+                flash('success', 'Factura #' . $invoiceId . ' marcada para reprocesamiento por IA.');
+                redirect('?' . http_build_query($_GET));
             } elseif ($postAction === 'invoice_delete') {
                 invoice_repository()->deletePending((int) ($_POST['id'] ?? 0));
                 flash('success', 'Factura pendiente eliminada junto con sus conceptos.');
-                redirect('?invoice=list');
+                redirect($invoiceListReturn);
             } else {
                 throw new RuntimeException('Acción de facturación no permitida.');
             }
@@ -1274,6 +1287,9 @@ try {
             'payment_id' => filter_var($_GET['payment_id'] ?? null, FILTER_VALIDATE_INT) ?: 0,
             'reconciliation_day' => $invoiceReconciliationDay,
         ]));
+    }
+    if ($invoiceDistributionArea || ($invoicePendingOnly && ($postAction ?? '') === 'invoice_reprocess_ai')) {
+        redirect('?' . http_build_query($_GET));
     }
     $target = $movementKey === 'capturas-manuales' && (string) ($_POST['action'] ?? '') === 'manual_capture_create'
         ? '?movement=capturas-manuales&view=manual&action=form'
@@ -1524,6 +1540,7 @@ $passkeys = $securityModule ? passkey_repository()->publicCredentialsForUser(cur
             <div class="catalog-links">
                 <a class="<?= $invoiceView === 'list' ? 'active' : '' ?>" href="?invoice=list"><span></span>Facturas</a>
                 <?php if ($clientPortal === null): ?><a class="<?= $invoiceView === 'desahogo' ? 'active' : '' ?>" href="?invoice=desahogo"><span></span>Desahogo facturas</a><?php endif; ?>
+                <?php if ($clientPortal === null): ?><a class="<?= $invoiceDistributionArea ? 'active' : '' ?>" href="?invoice=area-desahogo"><span></span>Área de desahogo</a><?php endif; ?>
                 <a class="<?= $complementModule ? 'active' : '' ?>" href="?complement=list"><span></span>Complementos de pago</a>
                 <?php if ($clientPortal === null): ?><a class="<?= $isManualReconciliation ? 'active' : '' ?>" href="?movement=consiliador-manual"><span></span>Consiliador manual</a><?php endif; ?>
             </div>
@@ -2207,12 +2224,13 @@ $passkeys = $securityModule ? passkey_repository()->publicCredentialsForUser(cur
             $invoiceResult = invoice_repository()->page(
                 $invoiceSearch, $invoicePage, 25, $invoiceFrom, $invoiceTo, $invoicePendingOnly, $invoiceAutomaticOnly,
                 paymentStatus: $invoicePaymentStatus,
-                paymentMethod: $invoicePaymentMethod
+                paymentMethod: $invoicePaymentMethod,
+                createdBy: $invoiceCreatedBy
             );
             $invoicePendingCount = invoice_repository()->countPendingStamp(
-                $invoiceSearch, $invoiceFrom, $invoiceTo, $invoiceAutomaticOnly, $invoicePaymentStatus, $invoicePaymentMethod
+                $invoiceSearch, $invoiceFrom, $invoiceTo, $invoiceAutomaticOnly, $invoicePaymentStatus, $invoicePaymentMethod, $invoiceCreatedBy
             );
-            $invoiceFilters = ['invoice' => 'list', 'q' => $invoiceSearch, 'from' => $invoiceFrom, 'to' => $invoiceTo,
+            $invoiceFilters = ['invoice' => $invoiceView, 'q' => $invoiceSearch, 'from' => $invoiceFrom, 'to' => $invoiceTo,
                 'pending' => $invoicePendingOnly ? '1' : null, 'automatic' => $invoiceAutomaticOnly ? '1' : null,
                 'payment_status' => $invoicePaymentStatus ?: null, 'payment_method' => $invoicePaymentMethod ?: null];
             $invoiceToggleFilters = array_replace($invoiceFilters, ['pending' => $invoicePendingOnly ? null : '1']);
@@ -2221,7 +2239,7 @@ $passkeys = $securityModule ? passkey_repository()->publicCredentialsForUser(cur
             $invoiceClearSearch = array_replace($invoiceFilters, ['q' => null, 'from' => null, 'to' => null]);
             $invoicePaymentCodes = array_flip(App\InvoiceRepository::PAYMENT_METHODS);
             ?>
-            <section class="report-intro"><p>Facturas guardadas en la tabla original, con emisor, receptor, relación de pago y estado fiscal.</p></section>
+            <?php if (!$invoiceDistributionArea): ?><section class="report-intro"><p>Facturas guardadas en la tabla original, con emisor, receptor, relación de pago y estado fiscal.</p></section><?php endif; ?>
             <section class="panel">
                 <div class="panel-heading list-tools">
                     <div>
@@ -2234,7 +2252,7 @@ $passkeys = $securityModule ? passkey_repository()->publicCredentialsForUser(cur
                         </p>
                     </div>
                     <form method="get" class="report-filters document-filters">
-                        <input type="hidden" name="invoice" value="list">
+                        <input type="hidden" name="invoice" value="<?= e($invoiceView) ?>">
                         <?php if ($invoicePendingOnly): ?><input type="hidden" name="pending" value="1"><?php endif; ?>
                         <?php if ($invoiceAutomaticOnly): ?><input type="hidden" name="automatic" value="1"><?php endif; ?>
                         <fieldset class="movement-segment-filter">
@@ -2266,13 +2284,13 @@ $passkeys = $securityModule ? passkey_repository()->publicCredentialsForUser(cur
                         </div>
                         <button class="button primary document-search-submit" type="submit">Filtrar</button>
                         <a class="button" href="?<?= e(http_build_query($invoiceToggleFilters)) ?>"><?= $invoicePendingOnly ? 'Quitar filtro de pendientes' : 'Ver facturas pendientes (' . number_format($invoicePendingCount) . ')' ?></a>
-                        <a class="button<?= $invoiceAutomaticOnly ? ' primary' : '' ?>" href="?<?= e(http_build_query($invoiceToggleAutomatic)) ?>"><?= $invoiceAutomaticOnly ? 'Quitar filtro de automáticas' : 'Solo automáticas' ?></a>
+                        <?php if (!$invoiceDistributionArea): ?><a class="button<?= $invoiceAutomaticOnly ? ' primary' : '' ?>" href="?<?= e(http_build_query($invoiceToggleAutomatic)) ?>"><?= $invoiceAutomaticOnly ? 'Quitar filtro de automáticas' : 'Solo automáticas' ?></a><?php endif; ?>
                         <?php if ($invoicePaymentStatus !== ''): ?><a class="button subtle" href="?<?= e(http_build_query($invoiceClearPaymentStatus)) ?>">Quitar filtro de saldo</a><?php endif; ?>
                         <a class="button" href="?<?= e(http_build_query($invoiceFilters + ['export' => 'xlsx'])) ?>">Exportar a Excel</a>
                         <?php if ($invoiceSearch !== '' || $invoiceFrom !== '' || $invoiceTo !== ''): ?><a class="button subtle" href="?<?= e(http_build_query($invoiceClearSearch)) ?>">Limpiar</a><?php endif; ?>
                     </form>
                 </div>
-                <div class="table-wrap"><table class="movement-table invoice-table document-table"><thead><tr><th>ID / folio</th><th>Emisor</th><th>Receptor</th><th>Pago</th><th>Saldo pendiente</th><th>Total</th><th>Fecha</th><th>Estado fiscal / acciones</th></tr></thead><tbody><?php foreach ($invoiceResult['rows'] as $row): ?><?php $invoiceStamped = trim((string) ($row['uuid'] ?? '')) !== ''; $distributionPending = App\InvoiceDistributionService::pending($row); $canStampInvoice = !$distributionPending && ($clientPortal === null || $clientPortal->canIssue((int) $row['company_id'])); ?><tr data-record-row data-record-kind="invoice" data-record-id="<?= e($row['id']) ?>">
+                <div class="table-wrap"<?= $invoiceDistributionArea ? ' tabindex="0" role="region" aria-label="Facturas del área de desahogo"' : '' ?>><table class="movement-table invoice-table document-table<?= $invoiceDistributionArea ? ' distribution-invoice-table' : '' ?>"><thead><tr><th>ID / folio</th><th>Emisor</th><th>Receptor</th><th>Pago</th><th>Saldo pendiente</th><th>Total</th><th>Fecha</th><th>Estado fiscal / acciones</th></tr></thead><tbody><?php foreach ($invoiceResult['rows'] as $row): ?><?php $invoiceStamped = trim((string) ($row['uuid'] ?? '')) !== ''; $distributionPending = App\InvoiceDistributionService::pending($row); $canStampInvoice = !$distributionPending && ($clientPortal === null || $clientPortal->canIssue((int) $row['company_id'])); ?><tr data-record-row data-record-kind="invoice" data-record-id="<?= e($row['id']) ?>">
                     <td><span class="movement-cell-main">#<?= e($row['id']) ?></span><span class="movement-cell-secondary"><?= e(($row['serie'] ?? '') . ($row['folio'] ?? '')) ?></span></td>
                     <td><span class="movement-cell-main"><?= e($row['empresa']) ?></span><span class="movement-cell-secondary"><?= e($row['usuario']) ?></span></td>
                     <td><span class="movement-cell-main"><?= e($row['cliente']) ?></span><span class="movement-cell-secondary"><?= e($row['rfc']) ?> · <?= e($row['receptor']) ?></span></td>
@@ -2308,6 +2326,14 @@ $passkeys = $securityModule ? passkey_repository()->publicCredentialsForUser(cur
                                     <a data-record-action data-action-label="Ver complementos asociados" data-action-icon="⌕" href="?invoice=complements&amp;id=<?= e($row['id']) ?>">Ver complementos asociados</a>
                                 <?php endif; ?>
                                 <?php if (!$invoiceStamped): ?>
+                                    <?php if ($invoicePendingOnly && $row['sin_sello_sat'] && ($clientPortal === null || $clientPortal->canIssue((int) $row['company_id']))): ?>
+                                        <form method="post">
+                                            <input type="hidden" name="csrf_token" value="<?= e(csrf_token()) ?>">
+                                            <input type="hidden" name="action" value="invoice_reprocess_ai">
+                                            <input type="hidden" name="id" value="<?= e($row['id']) ?>">
+                                            <button type="submit" data-record-action data-action-icon="↻">Reprocesar IA</button>
+                                        </form>
+                                    <?php endif; ?>
                                     <?php if ($canStampInvoice): ?><form method="post" data-confirm="¿Timbrar fiscalmente la factura #<?= e($row['id']) ?>? Esta operación emitirá el CFDI." data-confirm-title="Timbrar factura"><input type="hidden" name="csrf_token" value="<?= e(csrf_token()) ?>"><input type="hidden" name="action" value="invoice_stamp"><input type="hidden" name="id" value="<?= e($row['id']) ?>"><button id="invoiceStamp<?= e($row['id']) ?>" type="submit" data-record-action data-action-label="Timbrar factura" data-action-icon="✓">Timbrar</button></form><?php endif; ?>
                                     <a data-record-action data-action-label="Ver PDF previo" data-action-icon="▧" href="?document=invoice_pdf&amp;id=<?= e($row['id']) ?>" target="_blank" rel="noopener">Ver PDF</a>
                                     <a data-record-action data-action-label="Descargar PRE XML" data-action-icon="&lt;/&gt;" href="<?= e($clientPortal ? '?document=invoice_pre_xml&id=' . $row['id'] : 'https://ultra.sistema14.com/api/xml/sinfirma/XML-factura-' . $row['id'] . '.xml') ?>" target="_blank" rel="noopener">PRE XML</a>

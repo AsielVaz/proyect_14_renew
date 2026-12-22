@@ -165,7 +165,7 @@
         }
         if (!failures.length) {
             label.textContent = 'Guardado completo';
-            location.assign('?invoice=list');
+            location.assign(back.href);
             return;
         }
         status.classList.add('is-error');

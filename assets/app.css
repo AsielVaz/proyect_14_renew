@@ -1260,6 +1260,10 @@ main:has(> .invoice-concept-modal:not([hidden])) {
     white-space: normal;
 }
 
+.distribution-invoice-table {
+    min-width: 880px;
+}
+
 .report-filters {
     display: flex;
     align-items: flex-end;

@@ -33,7 +33,8 @@ final class InvoiceRepository
         bool $pendingStampOnly,
         bool $automaticOnly,
         string $paymentStatus = '',
-        string $paymentMethod = ''
+        string $paymentMethod = '',
+        ?int $createdBy = null
     ): array {
         $where = 'WHERE f.razon <> 132';
         $where .= $this->portal?->scope('f.nombre') ?? '';
@@ -48,6 +49,10 @@ final class InvoiceRepository
         }
         [$paymentJoins, $paymentState, $pendingBalance] = $this->paymentBalanceSql();
         $params = [];
+        if ($createdBy !== null) {
+            $where .= ' AND f.usuario_crea = :created_by';
+            $params['created_by'] = $createdBy;
+        }
         if (isset(self::PAYMENT_METHODS[$paymentMethod])) {
             $where .= ' AND f.metodo_pago = :payment_method';
             $params['payment_method'] = self::PAYMENT_METHODS[$paymentMethod];
@@ -116,9 +121,10 @@ final class InvoiceRepository
         string $dateTo,
         bool $automaticOnly = false,
         string $paymentStatus = '',
-        string $paymentMethod = ''
+        string $paymentMethod = '',
+        ?int $createdBy = null
     ): int {
-        [$where, $params, $paymentJoins] = $this->listConditions($search, $dateFrom, $dateTo, true, $automaticOnly, $paymentStatus, $paymentMethod);
+        [$where, $params, $paymentJoins] = $this->listConditions($search, $dateFrom, $dateTo, true, $automaticOnly, $paymentStatus, $paymentMethod, $createdBy);
         $query = $this->pdo->prepare('SELECT COUNT(*) FROM facturas f ' . self::catalogJoins()
             . ($paymentStatus !== '' ? $paymentJoins : '') . ' ' . $where);
         $query->execute($params);
@@ -134,10 +140,11 @@ final class InvoiceRepository
         bool $pendingStampOnly = false,
         bool $automaticOnly = false,
         string $paymentStatus = '',
-        string $paymentMethod = ''
+        string $paymentMethod = '',
+        ?int $createdBy = null
     ): array {
         [$where, $params, $paymentJoins, $paymentState, $pendingBalance] =
-            $this->listConditions($search, $dateFrom, $dateTo, $pendingStampOnly, $automaticOnly, $paymentStatus, $paymentMethod);
+            $this->listConditions($search, $dateFrom, $dateTo, $pendingStampOnly, $automaticOnly, $paymentStatus, $paymentMethod, $createdBy);
         $joins = ' FROM facturas f ' . self::catalogJoins() . '
             LEFT JOIN formas_pago fp ON fp.id = f.forma_pago
             LEFT JOIN metodos_pago mp ON mp.id = f.metodo_pago
@@ -147,7 +154,8 @@ final class InvoiceRepository
         $fetchLimit = $perPage + 1;
         $paymentId = $this->directPaymentIdExpression();
         $query = $this->pdo->prepare('SELECT f.id, f.fecha, f.serie, f.folio, f.total_iva, f.uuid, f.token,
-            f.status, f.status_error, f.status_pago, ' . $paymentId . ' AS id_pago, f.metodo_pago AS method_id,
+            (f.sello_sat IS NULL) AS sin_sello_sat, f.status, f.status_error, f.status_pago,
+            ' . $paymentId . ' AS id_pago, f.metodo_pago AS method_id,
             f.nombre AS client_id, f.razon AS company_id, f.id_clave_corta AS receiver_id, f.usuario_crea, f.cuadrado,
             ' . $pendingBalance . ' AS saldo_pendiente, ' . $paymentState . ' AS payment_state,
             CASE WHEN f.metodo_pago = 2 THEN COALESCE(pagos_factura.cantidad_pagos, 0) ELSE 0 END AS cantidad_pagos,
@@ -180,17 +188,18 @@ final class InvoiceRepository
         bool $pendingStampOnly = false,
         bool $automaticOnly = false,
         string $paymentStatus = '',
-        string $paymentMethod = ''
+        string $paymentMethod = '',
+        ?int $createdBy = null
     ): array
     {
-        if (!$pendingStampOnly && !$automaticOnly && $paymentStatus === '' && !isset(self::PAYMENT_METHODS[$paymentMethod])
+        if ($createdBy === null && !$pendingStampOnly && !$automaticOnly && $paymentStatus === '' && !isset(self::PAYMENT_METHODS[$paymentMethod])
             && $search === '' && $dateFrom === '' && $dateTo === '') {
             $today = new \DateTimeImmutable('today');
             $dateFrom = $today->modify('-9 days')->format('Y-m-d');
             $dateTo = $today->format('Y-m-d');
         }
 
-        return $this->page($search, 1, 10000, $dateFrom, $dateTo, $pendingStampOnly, $automaticOnly, $paymentStatus, $paymentMethod)['rows'];
+        return $this->page($search, 1, 10000, $dateFrom, $dateTo, $pendingStampOnly, $automaticOnly, $paymentStatus, $paymentMethod, $createdBy)['rows'];
     }
 
     private static function numericSearchValue(string $value): ?float
@@ -586,6 +595,26 @@ final class InvoiceRepository
                 $this->pdo->rollBack();
             }
             throw $exception;
+        }
+    }
+
+    public function reprocessPendingAi(int $id): void
+    {
+        $this->portal?->assertDocument('factura', $id, true);
+        $where = " WHERE id = :id AND razon <> 132 AND fecha >= :start_date
+            AND sello_sat IS NULL AND TRIM(COALESCE(uuid, '')) = ''"
+            . ($this->portal?->scope('nombre') ?? '');
+        $params = ['id' => $id, 'start_date' => self::PENDING_STAMP_START_DATE];
+        $update = $this->pdo->prepare('UPDATE facturas SET cuadrado = 0' . $where . ' AND (cuadrado IS NULL OR cuadrado <> 0)');
+        $update->execute($params);
+        if ($update->rowCount() > 0) {
+            return;
+        }
+
+        $pending = $this->pdo->prepare('SELECT 1 FROM facturas' . $where);
+        $pending->execute($params);
+        if ($pending->fetchColumn() === false) {
+            throw new RuntimeException('La factura no está disponible para reprocesamiento en pendientes de timbrado.');
         }
     }
 
