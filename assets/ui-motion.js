@@ -46,7 +46,7 @@
         syncExpanded();
 
         summary.addEventListener('click', (event) => {
-            if (reducedMotion.matches || typeof content.animate !== 'function') return;
+            if (html.dataset.navigation === 'horizontal' || reducedMotion.matches || typeof content.animate !== 'function') return;
             event.preventDefault();
 
             const previousTarget = details.dataset.motionTarget;

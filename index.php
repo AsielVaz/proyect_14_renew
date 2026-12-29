@@ -1495,12 +1495,14 @@ $passkeys = $securityModule ? passkey_repository()->publicCredentialsForUser(cur
     <link rel="icon" type="image/png" sizes="32x32" href="assets/favicon-32.png?v=20261119">
     <link rel="apple-touch-icon" sizes="180x180" href="assets/apple-touch-icon.png?v=20261119">
     <title><?= e($devModule ? $xmlImportLabel : ($securityModule ? 'Llaves de acceso' : ($statistic['label'] ?? ($groupModule ? ($groupData['nombre'] ?? 'Grupos') : ($companyModule ? ($companyData['razon'] ?? 'Empresas') : ($complementModule ? ($complementView === 'create' ? 'Nuevo complemento de pago' : ($complementView === 'detail' ? 'Facturas asociadas al complemento' : 'Complementos de pago')) : ($invoiceModule ? $invoiceTitle : ($catalog['label'] ?? $report['label'] ?? $movement['label'] ?? 'Sistema 14')))))))) ?> · Sistema 14</title>
-    <!-- Restaurar el tema antes de mostrar los componentes. -->
+    <!-- Restaurar el tema y la posición del menú antes de mostrar los componentes. -->
     <script src="<?= e(versioned_asset('assets/theme.js')) ?>"></script>
+    <script src="<?= e(versioned_asset('assets/navigation.js')) ?>"></script>
     <link rel="stylesheet" href="<?= e(versioned_asset('assets/theme.css')) ?>">
     <link rel="stylesheet" href="<?= e(versioned_asset('assets/app.css')) ?>">
     <link rel="stylesheet" href="<?= e(versioned_asset('assets/chat.css')) ?>">
     <link rel="stylesheet" href="<?= e(versioned_asset('assets/dark.css')) ?>" media="screen">
+    <link rel="stylesheet" href="<?= e(versioned_asset('assets/navigation.css')) ?>">
     <?php if ($invoiceView === 'desahogo'): ?>
         <link rel="stylesheet" href="<?= e(versioned_asset('assets/invoice-distribution.css')) ?>">
     <?php endif; ?>
@@ -1510,23 +1512,34 @@ $passkeys = $securityModule ? passkey_repository()->publicCredentialsForUser(cur
 <aside class="sidebar" id="s14-sidebar">
     <div class="sidebar-brand-row">
         <a class="brand" href="./" aria-label="Ir al panel principal de Sistema 14"><span class="s14-mark"><img src="assets/logo-s14.png" alt="Sistema 14"></span></a>
+        <button class="nav-position-toggle" type="button" aria-controls="s14-sidebar" aria-label="Cambiar a menú horizontal" hidden>
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+                <rect x="3" y="4" width="18" height="16" rx="2.5"/>
+                <path class="nav-top-icon" d="M4 9h16M5 6.5h14"/>
+                <path class="nav-side-icon" d="M9 5v14M6 6v12"/>
+            </svg>
+        </button>
         <button class="mobile-menu-toggle" type="button" aria-controls="s14-sidebar" aria-expanded="false" aria-label="Abrir menú principal">
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg>
         </button>
     </div>
-    <nav class="main-nav">
+    <div class="nav-strip">
+    <button class="nav-scroll nav-prev" type="button" aria-label="Ver opciones anteriores" aria-controls="main-nav">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m15 6-6 6 6 6"/></svg>
+    </button>
+    <nav class="main-nav" id="main-nav" aria-label="Principal">
         <?php if ($clientPortal === null): ?>
         <a class="dashboard-link <?= $dashboardModule ? 'active' : '' ?>" href="./">
             <span class="nav-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 11.5 12 4l9 7.5M5.5 10v10h13V10M9.5 20v-6h5v6"/></svg></span>
-            Panel principal
+            <span class="nav-long">Panel principal</span><span class="nav-short">Inicio</span>
         </a>
         <a class="dashboard-link <?= $companyModule ? 'active' : '' ?>" href="?companies=list">
             <span class="nav-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 21V4h14v17M3 21h18M8 8h2m4 0h2m-8 4h2m4 0h2m-8 4h2m4 0h2"/></svg></span>
-            Panel de empresas
+            <span class="nav-long">Panel de empresas</span><span class="nav-short">Empresas</span>
         </a>
         <a class="dashboard-link <?= $groupModule ? 'active' : '' ?>" href="?groups=list">
             <span class="nav-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 11a3 3 0 1 0 0-6 3 3 0 0 0 0 6Zm8-1a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5ZM3 20a5 5 0 0 1 10 0m0-7a4 4 0 0 1 8 4v3"/></svg></span>
-            Grupos de carteras
+            <span class="nav-long">Grupos de carteras</span><span class="nav-short">Grupos</span>
         </a>
         <?php endif; ?>
         <?php if ($canAccessCatalogs): ?>
@@ -1617,7 +1630,15 @@ $passkeys = $securityModule ? passkey_repository()->publicCredentialsForUser(cur
         </details>
         <?php endif; ?>
     </nav>
+    <button class="nav-scroll nav-next" type="button" aria-label="Ver más opciones" aria-controls="main-nav">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg>
+    </button>
+    </div>
     <?php $signedUser = current_user(); ?>
+    <button class="nav-account-toggle" type="button" aria-controls="nav-account" aria-expanded="false" aria-label="Cuenta y preferencias" title="Cuenta y preferencias">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M5 20a7 7 0 0 1 14 0"/></svg>
+    </button>
+    <div id="nav-account">
     <div class="session-user">
         <span class="session-avatar"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8Zm-7 8a7 7 0 0 1 14 0"/></svg></span>
         <div class="session-copy"><span><?= e($signedUser['name'] ?? '') ?></span><small><?= e($signedUser['type'] ?? '') ?></small></div>
@@ -1639,6 +1660,7 @@ $passkeys = $securityModule ? passkey_repository()->publicCredentialsForUser(cur
             </span>
         </button>
     </p>
+    </div>
 </aside>
 
 <main id="main-content">
@@ -6258,22 +6280,6 @@ $passkeys = $securityModule ? passkey_repository()->publicCredentialsForUser(cur
 </script>
 <script nonce="<?= e(csp_nonce()) ?>">
 (() => {
-    const sidebar = document.getElementById('s14-sidebar');
-    const menuToggle = document.querySelector('.mobile-menu-toggle');
-    if (sidebar && menuToggle) {
-        const setMenuState = (open) => {
-            sidebar.classList.toggle('is-open', open);
-            menuToggle.setAttribute('aria-expanded', String(open));
-            menuToggle.setAttribute('aria-label', open ? 'Cerrar menú principal' : 'Abrir menú principal');
-            document.body.classList.toggle('has-mobile-menu', open);
-        };
-        menuToggle.addEventListener('click', () => setMenuState(!sidebar.classList.contains('is-open')));
-        sidebar.querySelectorAll('a').forEach((link) => link.addEventListener('click', () => setMenuState(false)));
-        window.addEventListener('resize', () => {
-            if (window.innerWidth > 850) setMenuState(false);
-        }, {passive: true});
-    }
-
     const filterButtons = Array.from(document.querySelectorAll('[data-wallet-filter]'));
     const walletCards = Array.from(document.querySelectorAll('.wallet-card[data-wallet-available]'));
     const filterEmpty = document.querySelector('.wallet-filter-empty');
@@ -6359,7 +6365,7 @@ $passkeys = $securityModule ? passkey_repository()->publicCredentialsForUser(cur
 })();
 </script>
 <script src="assets/date-display.js"></script>
-<script src="assets/ui-motion.js"></script>
+<script src="<?= e(versioned_asset('assets/ui-motion.js')) ?>"></script>
 <script src="assets/movement-highlights.js"></script>
 <script src="assets/wallet-balance.js"></script>
 <script src="assets/global-search.js"></script>
