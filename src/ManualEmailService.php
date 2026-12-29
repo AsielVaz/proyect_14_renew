@@ -16,32 +16,14 @@ final class ManualEmailService
     private const MAX_FILES_TOTAL = 20971520;
     private const PREVIEW_TTL = 1800;
 
-    private array $companies = [
-        'codigo' => ['name' => 'Código & Chips', 'email' => 'sales@codigoychips.com', 'template' => 'generaCorreoCodigo'],
-        'fapa' => ['name' => 'Fapa', 'email' => 'presupuestos@fapa.mx', 'template' => 'generarCorreoFapa'],
-        'delment' => ['name' => 'Delment Trading', 'email' => 'cotizaciones@delment-trading.com', 'template' => 'generaCorreoDelment'],
-        'edworld' => ['name' => 'Edworld', 'email' => 'comercial@edworld.mx', 'template' => 'generaCorreoEdworld'],
-        'picamue' => ['name' => 'Picamue', 'email' => 'ofertas@picamue.com', 'template' => 'generaCorreoPicamue'],
-        'kulindra' => ['name' => 'Kulindra', 'email' => 'venta@kulindra.com', 'template' => 'generaCorreokulindra'],
-        'enclenci' => ['name' => 'Enclenci', 'email' => 'ventas@enclenci.com', 'template' => 'generaCorreEnclenci'],
-        'toki' => ['name' => 'Tokidoki Mick', 'email' => 'asesor@tokidoki-mick.com', 'template' => 'generaCorreoToki'],
-        'redtrade' => ['name' => 'Redtrade', 'email' => 'ofertas@redtrade.mx', 'template' => 'generaCorreoRedTrade'],
-        'agrocompost' => ['name' => 'Grupo Agrocompost', 'email' => 'ventas@grupoagrocompost.com', 'template' => 'generaCorreoAgro'],
-        'z4' => ['name' => 'Agropecuaria Z4', 'email' => 'presupuestos@agropecuaria-z4.com', 'template' => 'generaCorreoZ4'],
-        'vostokoff' => ['name' => 'Vostokoff', 'email' => 'ventas@vostokoff.com', 'template' => 'generaCorreoVos'],
-        'maguire' => ['name' => 'Maguire', 'email' => 'pedidos@maguire.mx', 'template' => 'generaCorreoMaguire'],
-        'marcaviva' => ['name' => 'Marca Viva', 'email' => 'cotizaciones@marcaviva.mx', 'template' => 'generaCorreMarcaViva'],
-        'vistalomas' => ['name' => 'Banquetes Vistalomas', 'email' => 'ventas@banquetesvistalomas.com', 'template' => 'generaCorreoVistalomas'],
-        'umbrella' => ['name' => 'Comercial Umbrella', 'email' => 'sales@comercialumbrella.com', 'template' => 'generaCorreoUmbrella'],
-        'caudal' => ['name' => 'Caudal Legal', 'email' => 'presupuestos@caudallegal.com', 'template' => 'generaCorreoCaudal'],
-    ];
+    private array $companies = CompanyEmailTemplates::COMPANIES;
 
     public function __construct(
-        private readonly string $templateFile,
+        string $templateFile,
         private readonly ?PdfDocumentService $pdfService = null,
     )
     {
-        $this->loadTemplates();
+        CompanyEmailTemplates::load($templateFile);
     }
 
     public static function isAllowed(string $userType): bool
@@ -463,17 +445,6 @@ final class ManualEmailService
         $company = $this->companies[$id] ?? null;
         if (!$company || !function_exists($company['template'])) throw new RuntimeException('Selecciona una empresa con plantilla disponible.');
         return $company;
-    }
-
-    private function loadTemplates(): void
-    {
-        if (!is_file($this->templateFile)) return;
-        ob_start();
-        try {
-            require_once $this->templateFile;
-        } finally {
-            ob_end_clean();
-        }
     }
 
     private function purgePreviews(): void

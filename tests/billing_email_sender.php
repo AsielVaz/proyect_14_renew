@@ -85,12 +85,14 @@ foreach ([11 => 'conta+ventas@alamo.example', 12 => $fallback] as $id => $sender
 
 // La misma empresa cambia de datos después del envío original. El reenvío
 // al cliente y el envío a otro destinatario deben leer los valores vigentes.
-$pdo->exec("UPDATE empresas SET razon = 'Nueva Emisora', correo_conta = 'nuevo@empresa.example' WHERE id = 11");
+$pdo->exec("UPDATE empresas SET razon = 'Nueva Emisora', correo_conta = 'nuevo@empresa.example',
+    correo_ventas = 'ofertas@redtrade.mx' WHERE id = 11");
 foreach ([$invoices->sendToInvoiceContact(11, 1, true, true), $complements->sendToComplementContact(11, 1, true, true),
     $invoices->send(11, 'alterno@example.test', 1), $complements->send(11, 'alterno@example.test', 1)] as $result) {
     $message = array_shift($sentMessages);
     $check($message['from_name'] === 'Nueva Emisora' && $message['from_email'] === 'nuevo@empresa.example',
         'El reenvío debe usar la empresa actual del documento.');
+    $check(str_contains($message['html'], 'brand-redtrade'), 'El reenvío debe usar la plantilla de la emisora.');
     $check(str_contains(BillingEmailSender::resendMessage($result), 'Nueva Emisora <nuevo@empresa.example>'),
         'La confirmación debe mostrar el remitente realmente utilizado.');
 }

@@ -90,13 +90,14 @@ final class InvoiceEmailService
             throw new RuntimeException('No fue posible obtener el XML timbrado desde Sistema 14; el correo no se envió para evitar adjuntos incompletos.');
         }
 
+        $content = BillingEmailTemplate::invoice($invoice, $folio);
         $message = [
             'from_email' => BillingEmailSender::address($invoice['correo_conta']),
             'from_name' => $invoice['empresa'],
             'to' => $this->recipients($recipient, $invoice, $includeInvoiceCopies),
             'subject' => $subject,
-            'html' => $this->html($invoice, $folio),
-            'text' => $this->text($invoice, $folio),
+            'html' => $content['html'],
+            'text' => $content['text'],
             'attachments' => $attachments,
             'important' => true,
             'track_opens' => true,
@@ -141,7 +142,7 @@ final class InvoiceEmailService
         $query = $this->pdo->prepare('SELECT f.id, f.serie, f.folio, f.uuid, f.total_iva,
             f.xml_firmado, f.razon AS company_id,
             ' . $client . ' AS client_id,
-            e.razon AS empresa, e.rfc AS empresa_rfc, e.correo_conta,
+            e.razon AS empresa, e.rfc AS empresa_rfc, e.correo_conta, e.correo_ventas,
             c.nombre AS cliente,
             NULLIF(TRIM(c.correo2), "") AS client_email,
             c.correo2_2_f AS client_email_copy_1, c.correo2_3_f AS client_email_copy_2,
@@ -337,51 +338,6 @@ final class InvoiceEmailService
             'messageId' => (string) ($recipient['_id'] ?? ''),
             'reason' => $reason,
         ];
-    }
-
-    private function html(array $invoice, string $folio): string
-    {
-        $company = $this->escape($invoice['empresa']);
-        $receiver = $this->escape((string) (($invoice['receptor'] ?? '') ?: ($invoice['cliente'] ?? 'Cliente')));
-        $uuid = trim((string) ($invoice['uuid'] ?? ''));
-        $status = $uuid !== '' ? 'CFDI timbrado' : 'Vista previa pendiente de timbrado';
-        return '<!doctype html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">'
-            . '<title>Factura ' . $this->escape($folio) . ' - ' . $company . '</title>'
-            . '<style>@media(max-width:640px){.email-pad{padding:18px!important}.email-data td{display:block!important;width:auto!important}}</style></head>'
-            . '<body style="margin:0;background:#f3f5f8;font-family:Arial,sans-serif;color:#172033;overflow-wrap:anywhere">'
-            . '<table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr><td align="center" class="email-pad" style="padding:28px">'
-            . '<table role="presentation" width="620" cellpadding="0" cellspacing="0" style="max-width:620px;width:100%;background:#fff;border-radius:14px;overflow:hidden">'
-            . '<tr><td style="background:#151d2d;color:#fff;padding:24px 30px;border-left:6px solid #f26a0a">'
-            . '<div style="font-size:13px;color:#f7a160;font-weight:bold">' . $company . '</div>'
-            . '<div style="font-size:24px;font-weight:bold;margin-top:5px">Factura ' . $this->escape($folio) . '</div></td></tr>'
-            . '<tr><td class="email-pad" style="padding:28px 30px"><p style="margin:0 0 16px">Hola,</p>'
-            . '<p style="margin:0 0 18px;line-height:1.6">Adjuntamos la factura emitida por <strong>' . $company . '</strong> para <strong>' . $receiver . '</strong>.</p>'
-            . '<table role="presentation" width="100%" class="email-data" style="background:#f7f8fb;border:1px solid #e1e6ee;border-radius:10px" cellpadding="12"><tr>'
-            . '<td><small style="color:#536178">TOTAL</small><br><strong style="font-size:18px">$' . number_format((float) ($invoice['total_iva'] ?? 0), 2) . '</strong></td>'
-            . '<td><small style="color:#536178">ESTADO</small><br><strong>' . $status . '</strong></td></tr></table>'
-            . ($uuid !== '' ? '<p style="font-size:12px;color:#536178;margin:18px 0 0"><strong>UUID:</strong> ' . $this->escape(strtoupper($uuid)) . '</p>' : '')
-            . '</td></tr></table></td></tr></table></body></html>';
-    }
-
-    private function text(array $invoice, string $folio): string
-    {
-        $lines = [
-            'Factura ' . $folio,
-            'Emisor: ' . $invoice['empresa'],
-            'Receptor: ' . (string) (($invoice['receptor'] ?? '') ?: ($invoice['cliente'] ?? 'Cliente')),
-            'Total: $' . number_format((float) ($invoice['total_iva'] ?? 0), 2),
-        ];
-        if (trim((string) ($invoice['uuid'] ?? '')) !== '') $lines[] = 'UUID: ' . strtoupper((string) $invoice['uuid']);
-        $lines[] = '';
-        $lines[] = trim((string) ($invoice['uuid'] ?? '')) !== ''
-            ? 'Se adjuntan el PDF y el XML timbrado de la factura.'
-            : 'Se adjunta la vista previa de la factura en PDF.';
-        return implode("\n", $lines);
-    }
-
-    private function escape(string $value): string
-    {
-        return htmlspecialchars($value, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
     }
 
     private function safeName(string $value): string

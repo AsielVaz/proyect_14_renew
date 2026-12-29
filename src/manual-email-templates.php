@@ -1,7 +1,7 @@
 <?php
-function generarCorreoFapa($texto)
+function generarCorreoFapa($texto, bool $soloEncabezado = false)
 {
-  return <<<HTML
+  $inicio = <<<HTML
 <!DOCTYPE html>
 <html>
 <head>
@@ -102,10 +102,18 @@ function generarCorreoFapa($texto)
           <tr>
             <!-- Columna Logo -->
             <td style="padding-right: 24px; border-right: 3px solid #e8260a; vertical-align: middle; text-align: center; width: 120px;">
+HTML;
+  $color = $soloEncabezado ? '#595959' : '#888888';
+  $encabezado = <<<HTML
               <img src="https://fapa.mx/images/logo_fapa.png" alt="FAPA" width="105" style="display: block; margin: 0 auto; height: auto;" />
-              <p style="margin: 8px 0 0 0; font-size: 9.5px; color: #888888; letter-spacing: 1.5px; text-transform: uppercase; font-family: 'Barlow Condensed', Arial, sans-serif; font-weight: 600;">
+              <p style="margin: 8px 0 0 0; font-size: 9.5px; color: {$color}; letter-spacing: 1.5px; text-transform: uppercase; font-family: 'Barlow Condensed', Arial, sans-serif; font-weight: 600;">
                 Transporte &amp; Logística
               </p>
+HTML;
+  if ($soloEncabezado) return $encabezado;
+  return <<<HTML
+{$inicio}
+{$encabezado}
             </td>
 
             <!-- Columna Datos -->
@@ -159,9 +167,9 @@ function generarCorreoFapa($texto)
 HTML;
 }
 
-function generaCorreoCodigo($texto)
+function generaCorreoCodigo($texto, bool $soloEncabezado = false)
 {
-  return <<<HTML
+  $inicio = <<<HTML
           <!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Transitional//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-transitional.dtd">
 <html xmlns="http://www.w3.org/1999/xhtml" lang="es">
 <head>
@@ -194,6 +202,10 @@ function generaCorreoCodigo($texto)
       <table role="presentation" width="100%" border="0" cellspacing="0" cellpadding="0" bgcolor="#ffffff" style="width:100%;max-width:600px;background-color:#ffffff;margin:0 auto;">
 
         <!-- BARRA SUPERIOR -->
+HTML;
+  $etiqueta = $soloEncabezado ? 'Facturación' : 'Software';
+  $alt = $soloEncabezado ? 'Código y Chips' : 'Código y Chips – Desarrollo de Software';
+  $encabezado = <<<HTML
         <tr>
           <td height="5" bgcolor="#555555" style="height:5px;line-height:5px;font-size:0;background-color:#555555;background-image:linear-gradient(90deg,#1a1a1a,#555555,#999999);">&nbsp;</td>
         </tr>
@@ -205,13 +217,13 @@ function generaCorreoCodigo($texto)
               <tr>
                 <td align="left" valign="middle" style="font-family:Arial,Helvetica,sans-serif;">
                   <a href="https://www.codigoychips.com" target="_blank" style="text-decoration:none;">
-                    <img src="https://www.codigoychips.com/logo.png" alt="Código y Chips – Desarrollo de Software" width="110" style="display:block;width:110px;max-width:110px;height:auto;border:0;outline:none;text-decoration:none;" />
+                    <img src="https://www.codigoychips.com/logo.png" alt="{$alt}" width="110" style="display:block;width:110px;max-width:110px;height:auto;border:0;outline:none;text-decoration:none;" />
                   </a>
                 </td>
                 <td align="right" valign="middle" style="font-family:Arial,Helvetica,sans-serif;">
                   <table role="presentation" border="0" cellspacing="0" cellpadding="0" align="right">
                     <tr>
-                      <td bgcolor="#2a2a2a" style="background-color:#2a2a2a;border-radius:20px;padding:5px 12px;font-family:Arial,Helvetica,sans-serif;font-size:9px;line-height:12px;font-weight:bold;letter-spacing:2px;text-transform:uppercase;color:#ffffff;">Software</td>
+                      <td bgcolor="#2a2a2a" style="background-color:#2a2a2a;border-radius:20px;padding:5px 12px;font-family:Arial,Helvetica,sans-serif;font-size:9px;line-height:12px;font-weight:bold;letter-spacing:2px;text-transform:uppercase;color:#ffffff;">{$etiqueta}</td>
                     </tr>
                   </table>
                 </td>
@@ -219,6 +231,11 @@ function generaCorreoCodigo($texto)
             </table>
           </td>
         </tr>
+HTML;
+  if ($soloEncabezado) return $encabezado;
+  return <<<HTML
+{$inicio}
+{$encabezado}
 
         <!-- HERO -->
         <tr>
@@ -417,9 +434,9 @@ HTML;
 }
 
 
-function generaCorreoDelment($mensaje)
+function generaCorreoDelment($mensaje, bool $soloEncabezado = false)
 {
-  return <<<HTML
+  $inicio = <<<HTML
     <!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Transitional//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-transitional.dtd">
 <html xmlns="http://www.w3.org/1999/xhtml" lang="es">
 <head>
@@ -447,6 +464,11 @@ function generaCorreoDelment($mensaje)
         <table role="presentation" width="620" cellpadding="0" cellspacing="0" border="0" style="max-width:620px; width:100%; background-color:#ffffff; border-radius:12px; overflow:hidden;">
 
           <!-- ── CABECERA ── -->
+HTML;
+  $area = $soloEncabezado ? 'FACTURACIÓN' : 'COMERCIALIZACIÓN';
+  $alt = $soloEncabezado ? '' : 'Delment Trading';
+  $color = $soloEncabezado ? '#ffffff' : 'rgba(255,255,255,0.70)';
+  $encabezado = <<<HTML
           <tr>
             <td style="background-color:#5b35d5; padding:32px 40px;">
               <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0">
@@ -457,13 +479,13 @@ function generaCorreoDelment($mensaje)
                       <tr>
                         <td style="padding-right:14px; vertical-align:middle;">
                           <img src="https://delment-trading.com/img/logo.png"
-                               alt="Delment Trading"
+                               alt="{$alt}"
                                width="48" height="48"
                                style="display:block; width:48px; height:48px; border-radius:8px;" />
                         </td>
                         <td style="vertical-align:middle;">
                           <p style="margin:0; font-size:20px; font-weight:bold; color:#ffffff; font-family:Arial, Helvetica, sans-serif;">Delment Trading</p>
-                          <p style="margin:2px 0 0 0; font-size:10px; color:rgba(255,255,255,0.70); letter-spacing:2px; text-transform:uppercase; font-family:Arial, Helvetica, sans-serif;">COMERCIALIZACIÓN</p>
+                          <p style="margin:2px 0 0 0; font-size:10px; color:{$color}; letter-spacing:2px; text-transform:uppercase; font-family:Arial, Helvetica, sans-serif;">{$area}</p>
                         </td>
                       </tr>
                     </table>
@@ -480,6 +502,11 @@ function generaCorreoDelment($mensaje)
           <tr>
             <td height="4" style="background-color:#3b82f6; font-size:0; line-height:0;">&nbsp;</td>
           </tr>
+HTML;
+  if ($soloEncabezado) return $encabezado;
+  return <<<HTML
+{$inicio}
+{$encabezado}
 
           <!-- ── CUERPO ── -->
           <tr>
@@ -636,9 +663,9 @@ HTML;
 }
 
 
-function generaCorreoEdworld($mensaje)
+function generaCorreoEdworld($mensaje, bool $soloEncabezado = false)
 {
-  return <<<HTML
+  $inicio = <<<HTML
     <!DOCTYPE html>
 <html lang="es">
 <head>
@@ -671,6 +698,10 @@ function generaCorreoEdworld($mensaje)
         <!-- ============================================================ -->
         <!-- CABECERA / HEADER                                            -->
         <!-- ============================================================ -->
+HTML;
+  $alt = $soloEncabezado ? 'Edworld' : 'Edworld Logo';
+  $colorLogo = $soloEncabezado ? 'color:#ffffff;' : '';
+  $encabezado = <<<HTML
         <tr>
           <td style="background-color:#0d1b2e; padding: 0;">
 
@@ -686,9 +717,9 @@ function generaCorreoEdworld($mensaje)
               <tr>
                 <td style="padding: 32px 40px 28px 40px;" align="center">
                   <img src="https://edworld.mx/logo.png"
-                       alt="Edworld Logo"
+                       alt="{$alt}"
                        width="170"
-                       style="display:block; margin: 0 auto 12px auto; max-width:170px;" />
+                       style="display:block; margin: 0 auto 12px auto; max-width:170px;{$colorLogo}" />
                   <p style="font-family:'Lato',Arial,sans-serif; font-size:11px; letter-spacing:3px;
                              text-transform:uppercase; color:#c9a84c; margin:0;">
                     Soluciones Administrativas Integrales S.C.
@@ -724,6 +755,11 @@ function generaCorreoEdworld($mensaje)
 
           </td>
         </tr>
+HTML;
+  if ($soloEncabezado) return $encabezado;
+  return <<<HTML
+{$inicio}
+{$encabezado}
 
         <!-- ============================================================ -->
         <!-- CUERPO / BODY                                                -->
@@ -948,9 +984,9 @@ HTML;
 
 
 
-function generaCorreoPicamue($mensaje)
+function generaCorreoPicamue($mensaje, bool $soloEncabezado = false)
 {
-  return <<<HTML
+  $inicio = <<<HTML
   <!DOCTYPE html>
 <html lang="es">
 <head>
@@ -1007,10 +1043,17 @@ function generaCorreoPicamue($mensaje)
 
                         <!-- Logo -->
                         <td style="vertical-align:middle; padding-right:24px; border-right:1.5px solid #C8BAA8; width:180px;">
+HTML;
+  $encabezado = <<<HTML
                           <img src="https://picamue.com/rgb_picamue.jpg"
                                alt="Picamue"
                                width="170"
                                style="display:block; border:0; border-radius:3px;"/>
+HTML;
+  if ($soloEncabezado) return $encabezado;
+  return <<<HTML
+{$inicio}
+{$encabezado}
                         </td>
 
                         <!-- Título -->
@@ -1261,9 +1304,9 @@ HTML;
 
 
 
-function generaCorreokulindra($mensaje)
+function generaCorreokulindra($mensaje, bool $soloEncabezado = false)
 {
-  return <<<HTML
+  $inicio = <<<HTML
     <!DOCTYPE html>
 <html lang="es">
 <head>
@@ -1282,6 +1325,12 @@ function generaCorreokulindra($mensaje)
         <table role="presentation" width="620" cellpadding="0" cellspacing="0" style="max-width:620px; width:100%; background-color:#ffffff; border-radius:4px; overflow:hidden; box-shadow: 0 4px 24px rgba(0,0,0,0.5);">
 
           <!-- ===== CABECERA ===== -->
+HTML;
+  $alt = $soloEncabezado ? '' : 'Kulindra Logo';
+  $color = $soloEncabezado ? '#f69961' : '#C0561A';
+  $texto = $soloEncabezado ? '#bcbcbc' : '#888888';
+  $lugar = $soloEncabezado ? '#bdc1c6' : '#555555';
+  $encabezado = <<<HTML
           <tr>
             <td style="background-color:#1E1E1E; padding: 0;">
               <!-- Barra de acento naranja superior -->
@@ -1298,20 +1347,20 @@ function generaCorreokulindra($mensaje)
                       <tr>
                         <td style="vertical-align:middle; padding-right:16px;">
                           <img src="https://kulindra.com/logo.jpg"
-                               alt="Kulindra Logo"
+                               alt="{$alt}"
                                width="110"
                                style="display:block; border:0; border-radius:3px;" />
                         </td>
                         <td style="vertical-align:middle; border-left: 2px solid #C0561A; padding-left:18px;">
                           <p style="margin:0; font-size:20px; font-weight:700; color:#ffffff; letter-spacing:2px; text-transform:uppercase;">KULINDRA</p>
-                          <p style="margin:4px 0 0 0; font-size:11px; color:#C0561A; letter-spacing:3px; text-transform:uppercase; font-weight:500;">Equipo &amp; Calzado Industrial</p>
+                          <p style="margin:4px 0 0 0; font-size:11px; color:{$color}; letter-spacing:3px; text-transform:uppercase; font-weight:500;">Equipo &amp; Calzado Industrial</p>
                         </td>
                       </tr>
                     </table>
                   </td>
                   <td align="right" style="padding: 24px 36px; vertical-align:middle;">
-                    <p style="margin:0; font-size:10px; color:#888888; text-transform:uppercase; letter-spacing:2px;">Manufactura y Comercialización</p>
-                    <p style="margin:4px 0 0 0; font-size:10px; color:#555555; letter-spacing:1px;">Zacoalco de Torres, Jalisco</p>
+                    <p style="margin:0; font-size:10px; color:{$texto}; text-transform:uppercase; letter-spacing:2px;">Manufactura y Comercialización</p>
+                    <p style="margin:4px 0 0 0; font-size:10px; color:{$lugar}; letter-spacing:1px;">Zacoalco de Torres, Jalisco</p>
                   </td>
                 </tr>
               </table>
@@ -1322,6 +1371,11 @@ function generaCorreokulindra($mensaje)
           <tr>
             <td style="background: linear-gradient(90deg, #C0561A 0%, #A8441A 40%, #3A3A3A 100%); height:3px; font-size:0; line-height:0;">&nbsp;</td>
           </tr>
+HTML;
+  if ($soloEncabezado) return $encabezado;
+  return <<<HTML
+{$inicio}
+{$encabezado}
 
           <!-- ===== CUERPO DEL MENSAJE ===== -->
           <tr>
@@ -1487,9 +1541,9 @@ function generaCorreokulindra($mensaje)
 HTML;
 }
 
-function generaCorreEnclenci($mensaje)
+function generaCorreEnclenci($mensaje, bool $soloEncabezado = false)
 {
-  return <<<HTML
+  $inicio = <<<HTML
    <!DOCTYPE html>
 <html lang="es">
 <head>
@@ -1516,6 +1570,8 @@ function generaCorreEnclenci($mensaje)
 
                   <!-- Columna izquierda: banda azul profundo -->
                   <td width="200" style="background-color:#0A2540; padding:40px 24px; vertical-align:top;">
+HTML;
+  $encabezado = <<<HTML
                     <img src="https://enclenci.com/RGB_small_enclenci.jpg"
                          alt="Enclenci"
                          width="130"
@@ -1526,6 +1582,11 @@ function generaCorreEnclenci($mensaje)
                         <td style="width:24px; height:2px; background-color:#3B9EDB;"></td>
                       </tr>
                     </table>
+HTML;
+  if ($soloEncabezado) return $encabezado;
+  return <<<HTML
+{$inicio}
+{$encabezado}
 
                     <p style="margin:0 0 6px 0; font-family:'Playfair Display', Georgia, serif; font-size:22px; font-weight:900; color:#ffffff; line-height:1.2; letter-spacing:-0.5px;">Consul&shy;toría<br/>de alto<br/>nivel.</p>
                     <p style="margin:20px 0 0 0; font-size:10px; color:#3B9EDB; letter-spacing:3px; text-transform:uppercase; font-weight:500;">Commercial<br/>Service</p>
@@ -1665,9 +1726,9 @@ function generaCorreEnclenci($mensaje)
 HTML;
 }
 
-function generaCorreoToki($mensaje)
+function generaCorreoToki($mensaje, bool $soloEncabezado = false)
 {
-  return <<<HTML
+  $inicio = <<<HTML
     <!DOCTYPE html>
 <html lang="es">
 <head>
@@ -1704,6 +1765,8 @@ function generaCorreoToki($mensaje)
                     </table>
 
                     <!-- Logo -->
+HTML;
+  $encabezado = <<<HTML
                     <img src="https://tokidoki-mick.com/assets/img/logo/logo1.jpg"
                          alt="TokiDoki-Mick"
                          width="150"
@@ -1721,6 +1784,11 @@ function generaCorreoToki($mensaje)
                         <td style="width:6px; height:3px; background-color:rgba(116,198,157,0.2); border-radius:2px;"></td>
                       </tr>
                     </table>
+HTML;
+  if ($soloEncabezado) return $encabezado;
+  return <<<HTML
+{$inicio}
+{$encabezado}
 
                   </td>
 
@@ -1918,9 +1986,9 @@ function generaCorreoToki($mensaje)
 HTML;
 }
 
-function generaCorreoRedTrade($mensaje)
+function generaCorreoRedTrade($mensaje, bool $soloEncabezado = false)
 {
-  return <<<HTML
+  $inicio = <<<HTML
     <!DOCTYPE html>
 <html lang="es">
 <head>
@@ -1944,6 +2012,10 @@ function generaCorreoRedTrade($mensaje)
               <table role="presentation" width="100%" cellpadding="0" cellspacing="0">
 
                 <!-- Franja top roja delgada -->
+HTML;
+  $etiqueta = $soloEncabezado ? 'Facturación' : '🇲🇽 Marketplace Mexicano';
+  $estiloLogo = $soloEncabezado ? 'color:#000;font:700 18px Arial,sans-serif;' : '';
+  $encabezado = <<<HTML
                 <tr>
                   <td style="background-color:#E63946; height:4px; font-size:0;">&nbsp;</td>
                 </tr>
@@ -1958,7 +2030,7 @@ function generaCorreoRedTrade($mensaje)
                           <img src="https://redtrade.mx/logo_black.png"
                                alt="RedTrade"
                                width="140"
-                               style="display:block; border:0; filter:invert(1) brightness(2);" />
+                               style="display:block; border:0; {$estiloLogo}filter:invert(1) brightness(2);" />
                         </td>
 
                         <!-- Etiqueta marketplace -->
@@ -1966,7 +2038,7 @@ function generaCorreoRedTrade($mensaje)
                           <table role="presentation" cellpadding="0" cellspacing="0">
                             <tr>
                               <td style="border:1px solid #E63946; border-radius:3px; padding:5px 14px;">
-                                <span style="font-family:'Barlow Condensed', sans-serif; font-size:11px; color:#E63946; letter-spacing:3px; text-transform:uppercase; font-weight:700;">🇲🇽 Marketplace Mexicano</span>
+                                <span style="font-family:'Barlow Condensed', sans-serif; font-size:11px; color:#E63946; letter-spacing:3px; text-transform:uppercase; font-weight:700;">{$etiqueta}</span>
                               </td>
                             </tr>
                           </table>
@@ -1975,6 +2047,11 @@ function generaCorreoRedTrade($mensaje)
                     </table>
                   </td>
                 </tr>
+HTML;
+  if ($soloEncabezado) return $encabezado;
+  return <<<HTML
+{$inicio}
+{$encabezado}
 
                 <!-- Hero band — diagonal cut simulado con degradado -->
                 <tr>
@@ -2209,12 +2286,12 @@ function marcaVivaContenidoNegro($mensaje)
   return $salida;
 }
 
-function generaCorreMarcaViva($mensaje)
+function generaCorreMarcaViva($mensaje, bool $soloEncabezado = false)
 
 {
-  $mensaje = marcaVivaContenidoNegro($mensaje);
+  if (!$soloEncabezado) $mensaje = marcaVivaContenidoNegro($mensaje);
 
-  return <<<HTML
+  $inicio = <<<HTML
 
     <!DOCTYPE html>
 
@@ -2267,6 +2344,8 @@ function generaCorreMarcaViva($mensaje)
 
                 <!-- Franja superior bicolor -->
 
+HTML;
+  $encabezado = <<<HTML
                 <tr>
 
                   <td width="55%" style="background-color:#FF3C5F; height:6px; font-size:0;">&nbsp;</td>
@@ -2274,6 +2353,11 @@ function generaCorreMarcaViva($mensaje)
                   <td width="45%" style="background-color:#FF8C42; height:6px; font-size:0;">&nbsp;</td>
 
                 </tr>
+HTML;
+  if ($soloEncabezado) return $encabezado;
+  return <<<HTML
+{$inicio}
+{$encabezado}
 
 
 
@@ -2736,9 +2820,9 @@ HTML;
 
 
 
-function generaCorreoZ4($mensaje)
+function generaCorreoZ4($mensaje, bool $soloEncabezado = false)
 {
-  return <<<HTML
+  $inicio = <<<HTML
     <!DOCTYPE html>
 <html lang="es">
 <head>
@@ -2777,6 +2861,9 @@ function generaCorreoZ4($mensaje)
           <!-- ══════════════════════════════════
                CABECERA — Etiqueta artesanal
           ══════════════════════════════════ -->
+HTML;
+  $alt = $soloEncabezado ? '' : 'Agropecuaria Z4';
+  $encabezado = <<<HTML
           <tr>
             <td style="padding:12px 0 0 0;">
               <table role="presentation" width="100%" cellpadding="0" cellspacing="0"
@@ -2794,7 +2881,7 @@ function generaCorreoZ4($mensaje)
                 <tr>
                   <td style="padding:36px 40px 20px 40px; text-align:center;">
                     <img src="https://agropecuaria-z4.com/logo.png"
-                         alt="Agropecuaria Z4"
+                         alt="{$alt}"
                          width="110"
                          style="display:block; margin:0 auto 18px auto; border:0;"/>
 
@@ -2833,6 +2920,11 @@ function generaCorreoZ4($mensaje)
               </table>
             </td>
           </tr>
+HTML;
+  if ($soloEncabezado) return $encabezado;
+  return <<<HTML
+{$inicio}
+{$encabezado}
 
           <!-- ══════════════════════════════════
                CUERPO — Papel crema con borde
@@ -3027,9 +3119,9 @@ HTML;
 
 
 
-function generaCorreoVos($mensaje)
+function generaCorreoVos($mensaje, bool $soloEncabezado = false)
 {
-  return <<<HTML
+  $inicio = <<<HTML
     <!DOCTYPE html>
 <html lang="es">
 <head>
@@ -3092,6 +3184,8 @@ function generaCorreoVos($mensaje)
 
                         <!-- Bloque logo + ID -->
                         <td style="padding:32px 0 32px 36px; vertical-align:middle; border-right:1px solid rgba(74,159,212,0.15);">
+HTML;
+  $encabezado = <<<HTML
                           <img src="https://vostokoff.com/logov.png"
                                alt="Vostokoff"
                                width="130"
@@ -3106,6 +3200,11 @@ function generaCorreoVos($mensaje)
                               <td style="width:20px; height:1px; background-color:rgba(26,110,168,0.3);"></td>
                             </tr>
                           </table>
+HTML;
+  if ($soloEncabezado) return $encabezado;
+  return <<<HTML
+{$inicio}
+{$encabezado}
 
                           <p style="margin:10px 0 0 0; font-family:'DM Mono', monospace; font-size:9px; color:#4A9FD4; letter-spacing:3px; text-transform:uppercase;">SECTOR: MÉDICO &amp; SALUD</p>
                         </td>
@@ -3395,9 +3494,9 @@ function generaCorreoVos($mensaje)
 HTML;
 }
 
-function generaCorreoMaguire($mensaje)
+function generaCorreoMaguire($mensaje, bool $soloEncabezado = false)
 {
-  return <<<HTML
+  $inicio = <<<HTML
     <!DOCTYPE html>
 <html lang="es">
 <head>
@@ -3415,6 +3514,10 @@ function generaCorreoMaguire($mensaje)
         <table width="620" cellpadding="0" cellspacing="0" border="0" style="background-color:#ffffff; border-radius:6px; overflow:hidden; box-shadow: 0 2px 12px rgba(0,0,0,0.12);">
 
           <!-- ═══════════════ CABECERA ═══════════════ -->
+HTML;
+  $alt = $soloEncabezado ? 'Maguire' : 'Maguire Logo';
+  $colorLogo = $soloEncabezado ? 'color:#ffffff;' : '';
+  $encabezado = <<<HTML
           <tr>
             <td style="background-color:#1a1a1a; padding: 0;">
               <!-- Barra de acento amarilla -->
@@ -3431,9 +3534,9 @@ function generaCorreoMaguire($mensaje)
                       <tr>
                         <td style="vertical-align:middle; padding-right:16px;">
                           <img src="https://maguire.mx/assets/img/maguire_logo.jpg"
-                               alt="Maguire Logo"
+                               alt="{$alt}"
                                width="120"
-                               style="display:block; border-radius:4px;" />
+                               style="display:block; border-radius:4px;{$colorLogo}" />
                         </td>
                         <td style="vertical-align:middle; border-left:2px solid #f5a623; padding-left:16px;">
                           <p style="margin:0; color:#f5a623; font-size:13px; font-weight:600; letter-spacing:2px; text-transform:uppercase;">Renta de Maquinaria</p>
@@ -3446,6 +3549,11 @@ function generaCorreoMaguire($mensaje)
               </table>
             </td>
           </tr>
+HTML;
+  if ($soloEncabezado) return $encabezado;
+  return <<<HTML
+{$inicio}
+{$encabezado}
 
           <!-- ═══════════════ BANNER DECORATIVO ═══════════════ -->
           <tr>
@@ -3629,9 +3737,9 @@ HTML;
 }
 
 
-function generaCorreoCaudal($mensaje)
+function generaCorreoCaudal($mensaje, bool $soloEncabezado = false)
 {
-  return <<<HTML
+  $inicio = <<<HTML
    
       <!DOCTYPE html>
 <html lang="es">
@@ -3649,12 +3757,15 @@ function generaCorreoCaudal($mensaje)
 <table role="presentation" border="0" cellpadding="0" cellspacing="0" width="600" style="width:100%; max-width:600px; border-collapse:collapse; background-color:#ffffff; border:1px solid #e0e0e0; font-family:Arial, Helvetica, sans-serif;">
 
   <!-- HEADER -->
+HTML;
+  $colorLogo = $soloEncabezado ? 'color:#ffffff;' : '';
+  $encabezado = <<<HTML
   <tr>
     <td style="background-color:#0f2b46; padding:16px 24px;">
       <table role="presentation" border="0" cellpadding="0" cellspacing="0" width="100%" style="border-collapse:collapse;">
         <tr>
           <td style="vertical-align:middle;">
-            <img src="https://caudallegal.com/logo-blanco.png" alt="Caudal Legal Integral" height="40" style="display:block; height:40px; width:auto; border:0;">
+            <img src="https://caudallegal.com/logo-blanco.png" alt="Caudal Legal Integral" height="40" style="display:block; height:40px; width:auto;{$colorLogo} border:0;">
           </td>
           <td align="right" style="vertical-align:middle;">
             <span style="font-family:Arial, Helvetica, sans-serif; font-size:11px; color:#c9a961; letter-spacing:1.5px; text-transform:uppercase;">Consultoría · Contabilidad · Derecho</span>
@@ -3666,6 +3777,11 @@ function generaCorreoCaudal($mensaje)
 
   <!-- LÍNEA DORADA -->
   <tr><td style="background-color:#c9a961; height:2px; line-height:2px; font-size:0;">&nbsp;</td></tr>
+HTML;
+  if ($soloEncabezado) return $encabezado;
+  return <<<HTML
+{$inicio}
+{$encabezado}
 
   <!-- ÁREA DE CONTENIDO -->
   <tr>
@@ -3716,9 +3832,9 @@ function generaCorreoCaudal($mensaje)
 HTML;
 }
 
-function generaCorreoVistalomas($mensaje)
+function generaCorreoVistalomas($mensaje, bool $soloEncabezado = false)
 {
-  return <<<HTML
+  $inicio = <<<HTML
 <div style="background:#FAF7EF; padding:24px 12px; border-radius:12px;">
 
     <h2 class="sr-only" style="position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);">
@@ -3750,9 +3866,17 @@ function generaCorreoVistalomas($mensaje)
 
             <div style="padding:10px 40px 0; text-align:center;">
 
-                <p style="margin:0; font-size:12px; line-height:18px; letter-spacing:3px; color:#E8A317; text-transform:uppercase; font-weight:bold;">
+HTML;
+  $color = $soloEncabezado ? '#895307' : '#E8A317';
+  $encabezado = <<<HTML
+                <p style="margin:0; font-size:12px; line-height:18px; letter-spacing:3px; color:{$color}; text-transform:uppercase; font-weight:bold;">
                     ALIMENTOS Y BANQUETES
                 </p>
+HTML;
+  if ($soloEncabezado) return $encabezado;
+  return <<<HTML
+{$inicio}
+{$encabezado}
 
                 <h1 style="margin:8px 0 0; font-size:30px; line-height:38px; color:#4A2C1A; font-weight:bold; font-family:Arial, Helvetica, sans-serif;">
                     El sabor que tu evento merece
@@ -3850,9 +3974,9 @@ HTML;
 
 
 
-function generaCorreoUmbrella($mensaje)
+function generaCorreoUmbrella($mensaje, bool $soloEncabezado = false)
 {
-  return <<<HTML
+  $inicio = <<<HTML
 <!DOCTYPE html>
 <html lang="es">
 <head>
@@ -3933,6 +4057,9 @@ border:1px solid #303238;
 
 
 <!-- ENCABEZADO -->
+HTML;
+  $alt = $soloEncabezado ? '' : 'Asesoría Comercial Umbrella';
+  $encabezado = <<<HTML
 <tr>
 <td
 bgcolor="#101114"
@@ -3958,7 +4085,7 @@ style="border-collapse:collapse;"
 <img
 src="https://comercialumbrella.com/images/logo.png"
 width="38"
-alt="Asesoría Comercial Umbrella"
+alt="{$alt}"
 style="
 display:block;
 width:38px;
@@ -3993,6 +4120,11 @@ Asesoría Comercial Umbrella
 
 </td>
 </tr>
+HTML;
+  if ($soloEncabezado) return $encabezado;
+  return <<<HTML
+{$inicio}
+{$encabezado}
 
 
 <!-- CUERPO -->
@@ -4266,9 +4398,9 @@ function generaCorreoBase($mensaje)
 HTML;
 }
 
-function generaCorreoAgro($mensaje)
+function generaCorreoAgro($mensaje, bool $soloEncabezado = false)
 {
-    return <<<HTML
+    $inicio = <<<HTML
 <!DOCTYPE html>
 <html lang="es">
 <head>
@@ -4324,6 +4456,8 @@ function generaCorreoAgro($mensaje)
                 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" bgcolor="#FFFFFF" style="width:100%; max-width:600px; background-color:#FFFFFF; border-collapse:collapse; border:1px solid #E1E6DC;">
 
                     <!-- Franja de colores corporativos -->
+HTML;
+    $encabezado = <<<HTML
                     <tr>
                         <td style="padding:0;">
                             <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="width:100%; border-collapse:collapse;">
@@ -4392,6 +4526,11 @@ function generaCorreoAgro($mensaje)
 
                         </td>
                     </tr>
+HTML;
+    if ($soloEncabezado) return $encabezado;
+    return <<<HTML
+{$inicio}
+{$encabezado}
 
                     <!-- Sección principal -->
                     <tr>

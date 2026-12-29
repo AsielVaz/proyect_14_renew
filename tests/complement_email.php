@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 require dirname(__DIR__) . '/src/bootstrap.php';
 
+use App\BillingEmailTemplate;
 use App\ComplementEmailService;
 use App\PdfDocumentService;
 
@@ -12,14 +13,13 @@ $storageRoot = sys_get_temp_dir() . '/s14-complement-email-' . bin2hex(random_by
 $service = new ComplementEmailService($pdo, new PdfDocumentService($pdo), $storageRoot);
 $reflection = new ReflectionClass($service);
 
-$htmlMethod = $reflection->getMethod('html');
-$html = $htmlMethod->invoke($service, [
+$html = BillingEmailTemplate::complement([
     'empresa' => 'Empresa de prueba',
     'receptor' => 'Cliente de prueba',
     'uuid' => '9560DCA5-C650-42D3-BEF4-80D91A6DBE92',
     'total_factura' => 1250.5,
     'fecha_pago' => '2026-11-23 10:00:00',
-], 'P123');
+], 'P123')['html'];
 assert(str_contains($html, 'Complemento de pago P123'));
 assert(str_contains($html, 'no-reply') === false);
 assert(!preg_match('/sistema\s*14/i', $html) && str_contains($html, 'Empresa de prueba'));
