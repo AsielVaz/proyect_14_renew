@@ -10,8 +10,6 @@ use Throwable;
 
 final class InvoiceEmailService
 {
-    private const FROM_EMAIL = 'no-reply@sistema14.org';
-    private const FROM_NAME = 'Sistema 14 - Facturación';
     private const API_URL = 'https://mandrillapp.com/api/1.4/messages/send';
     private const SYSTEM14_XML_URL = 'https://ultra.sistema14.com/api/gateWayFactura.php?factura=';
     private const SYSTEM14_PRE_XML_URL = 'https://ultra.sistema14.com/api/xml/sinfirma/XML-factura-';
@@ -67,14 +65,15 @@ final class InvoiceEmailService
             throw new RuntimeException('La factura se timbró, pero el UUID todavía no está disponible para preparar el correo.');
         }
         if (!$allowRapidDuplicate) $this->preventRapidDuplicate($invoiceId, $recipient);
-        $pdf = $this->documents->invoice($invoiceId);
+        $invoice['empresa'] = BillingEmailSender::name($invoice['empresa']);
+        $pdf = $this->documents->invoice($invoiceId, $invoice['empresa']);
         $pdfBytes = (string) ($pdf['bytes'] ?? '');
         if (strlen($pdfBytes) < 5 || !str_starts_with($pdfBytes, '%PDF-')) {
             throw new RuntimeException('No fue posible generar un PDF válido; el correo no se envió para evitar adjuntos incompletos.');
         }
         $folio = trim((string) ($invoice['serie'] ?? '') . (string) ($invoice['folio'] ?? ''));
         if ($folio === '') $folio = '#' . $invoiceId;
-        $subject = 'Factura ' . $folio . ' - ' . (string) ($invoice['empresa'] ?? 'Sistema 14');
+        $subject = 'Factura ' . $folio . ' - ' . $invoice['empresa'];
         $attachments = [[
             'type' => 'application/pdf',
             'name' => (string) $pdf['filename'],
@@ -92,8 +91,8 @@ final class InvoiceEmailService
         }
 
         $message = [
-            'from_email' => self::FROM_EMAIL,
-            'from_name' => self::FROM_NAME,
+            'from_email' => BillingEmailSender::address($invoice['correo_conta']),
+            'from_name' => $invoice['empresa'],
             'to' => $this->recipients($recipient, $invoice, $includeInvoiceCopies),
             'subject' => $subject,
             'html' => $this->html($invoice, $folio),
@@ -105,7 +104,7 @@ final class InvoiceEmailService
             'auto_text' => true,
         ];
 
-        $auditId = $this->beginAudit($invoice, $recipient, $subject);
+        $auditId = $this->beginAudit($invoice, $message['from_email'], $recipient, $subject);
         try {
             $response = $this->sendMandrill($message);
             $accepted = in_array($response['status'], ['sent', 'queued', 'scheduled'], true);
@@ -125,7 +124,8 @@ final class InvoiceEmailService
             return $response + [
                 'invoiceId' => $invoiceId,
                 'recipient' => $recipient,
-                'from' => self::FROM_EMAIL,
+                'from' => $message['from_email'],
+                'fromName' => $message['from_name'],
                 'attachmentCount' => count($attachments),
             ];
         } catch (Throwable $exception) {
@@ -141,7 +141,7 @@ final class InvoiceEmailService
         $query = $this->pdo->prepare('SELECT f.id, f.serie, f.folio, f.uuid, f.total_iva,
             f.xml_firmado, f.razon AS company_id,
             ' . $client . ' AS client_id,
-            e.razon AS empresa, e.rfc AS empresa_rfc,
+            e.razon AS empresa, e.rfc AS empresa_rfc, e.correo_conta,
             c.nombre AS cliente,
             NULLIF(TRIM(c.correo2), "") AS client_email,
             c.correo2_2_f AS client_email_copy_1, c.correo2_3_f AS client_email_copy_2,
@@ -251,7 +251,7 @@ final class InvoiceEmailService
         }
     }
 
-    private function beginAudit(array $invoice, string $recipient, string $subject): int
+    private function beginAudit(array $invoice, string $sender, string $recipient, string $subject): int
     {
         $query = $this->pdo->prepare('INSERT INTO facturas_correo
             (correo_origen, correo_destino, tamplate, empresa_origen, empresa_destino,
@@ -259,7 +259,7 @@ final class InvoiceEmailService
             VALUES (:origin, :destination, :template, :origin_company, :destination_company,
              NOW(), 0, :amount, :response, :invoice)');
         $query->execute([
-            'origin' => self::FROM_EMAIL,
+            'origin' => $sender,
             'destination' => $recipient,
             'template' => mb_substr($subject, 0, 1024),
             'origin_company' => (int) ($invoice['company_id'] ?? 0) ?: null,
@@ -341,23 +341,25 @@ final class InvoiceEmailService
 
     private function html(array $invoice, string $folio): string
     {
-        $company = $this->escape((string) ($invoice['empresa'] ?? 'Sistema 14'));
+        $company = $this->escape($invoice['empresa']);
         $receiver = $this->escape((string) (($invoice['receptor'] ?? '') ?: ($invoice['cliente'] ?? 'Cliente')));
         $uuid = trim((string) ($invoice['uuid'] ?? ''));
         $status = $uuid !== '' ? 'CFDI timbrado' : 'Vista previa pendiente de timbrado';
-        return '<!doctype html><html><body style="margin:0;background:#f3f5f8;font-family:Arial,sans-serif;color:#172033">'
-            . '<table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr><td align="center" style="padding:28px">'
+        return '<!doctype html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">'
+            . '<title>Factura ' . $this->escape($folio) . ' - ' . $company . '</title>'
+            . '<style>@media(max-width:640px){.email-pad{padding:18px!important}.email-data td{display:block!important;width:auto!important}}</style></head>'
+            . '<body style="margin:0;background:#f3f5f8;font-family:Arial,sans-serif;color:#172033;overflow-wrap:anywhere">'
+            . '<table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr><td align="center" class="email-pad" style="padding:28px">'
             . '<table role="presentation" width="620" cellpadding="0" cellspacing="0" style="max-width:620px;width:100%;background:#fff;border-radius:14px;overflow:hidden">'
             . '<tr><td style="background:#151d2d;color:#fff;padding:24px 30px;border-left:6px solid #f26a0a">'
-            . '<div style="font-size:12px;color:#f7a160;text-transform:uppercase;font-weight:bold">Sistema 14</div>'
+            . '<div style="font-size:13px;color:#f7a160;font-weight:bold">' . $company . '</div>'
             . '<div style="font-size:24px;font-weight:bold;margin-top:5px">Factura ' . $this->escape($folio) . '</div></td></tr>'
-            . '<tr><td style="padding:28px 30px"><p style="margin:0 0 16px">Hola,</p>'
+            . '<tr><td class="email-pad" style="padding:28px 30px"><p style="margin:0 0 16px">Hola,</p>'
             . '<p style="margin:0 0 18px;line-height:1.6">Adjuntamos la factura emitida por <strong>' . $company . '</strong> para <strong>' . $receiver . '</strong>.</p>'
-            . '<table role="presentation" width="100%" style="background:#f7f8fb;border:1px solid #e1e6ee;border-radius:10px" cellpadding="12"><tr>'
-            . '<td><small style="color:#68758b">TOTAL</small><br><strong style="font-size:18px">$' . number_format((float) ($invoice['total_iva'] ?? 0), 2) . '</strong></td>'
-            . '<td><small style="color:#68758b">ESTADO</small><br><strong>' . $status . '</strong></td></tr></table>'
-            . ($uuid !== '' ? '<p style="font-size:12px;color:#68758b;margin:18px 0 0"><strong>UUID:</strong> ' . $this->escape(strtoupper($uuid)) . '</p>' : '')
-            . '<p style="margin:24px 0 0;color:#68758b;font-size:12px">Este mensaje fue enviado automáticamente desde sistema14.org.</p>'
+            . '<table role="presentation" width="100%" class="email-data" style="background:#f7f8fb;border:1px solid #e1e6ee;border-radius:10px" cellpadding="12"><tr>'
+            . '<td><small style="color:#536178">TOTAL</small><br><strong style="font-size:18px">$' . number_format((float) ($invoice['total_iva'] ?? 0), 2) . '</strong></td>'
+            . '<td><small style="color:#536178">ESTADO</small><br><strong>' . $status . '</strong></td></tr></table>'
+            . ($uuid !== '' ? '<p style="font-size:12px;color:#536178;margin:18px 0 0"><strong>UUID:</strong> ' . $this->escape(strtoupper($uuid)) . '</p>' : '')
             . '</td></tr></table></td></tr></table></body></html>';
     }
 
@@ -365,13 +367,15 @@ final class InvoiceEmailService
     {
         $lines = [
             'Factura ' . $folio,
-            'Emisor: ' . (string) ($invoice['empresa'] ?? 'Sistema 14'),
+            'Emisor: ' . $invoice['empresa'],
             'Receptor: ' . (string) (($invoice['receptor'] ?? '') ?: ($invoice['cliente'] ?? 'Cliente')),
             'Total: $' . number_format((float) ($invoice['total_iva'] ?? 0), 2),
         ];
         if (trim((string) ($invoice['uuid'] ?? '')) !== '') $lines[] = 'UUID: ' . strtoupper((string) $invoice['uuid']);
         $lines[] = '';
-        $lines[] = 'Se adjunta el documento PDF generado por Sistema 14.';
+        $lines[] = trim((string) ($invoice['uuid'] ?? '')) !== ''
+            ? 'Se adjuntan el PDF y el XML timbrado de la factura.'
+            : 'Se adjunta la vista previa de la factura en PDF.';
         return implode("\n", $lines);
     }
 

@@ -160,7 +160,7 @@ final class InvoiceRepository
             ' . $pendingBalance . ' AS saldo_pendiente, ' . $paymentState . ' AS payment_state,
             CASE WHEN f.metodo_pago = 2 THEN COALESCE(pagos_factura.cantidad_pagos, 0) ELSE 0 END AS cantidad_pagos,
             c.nombre AS cliente, c.correo AS cliente_correo,
-            e.razon AS empresa, cc.razon_social AS receptor, cc.rfc,
+            e.razon AS empresa, e.correo_conta, cc.razon_social AS receptor, cc.rfc,
             fp.forma_pago, mp.metodo_pago, COALESCE(u.nombre, "AUTO") AS usuario' .
             $joins . $where . " ORDER BY f.id DESC LIMIT {$fetchLimit} OFFSET {$offset}");
         $query->execute($params);

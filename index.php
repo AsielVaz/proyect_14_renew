@@ -75,6 +75,7 @@ if ($clientPortal !== null) {
     }
 }
 
+use App\BillingEmailSender;
 use App\Catalogs;
 use App\ManualEmailService;
 use App\Movements;
@@ -949,10 +950,7 @@ try {
                 $emailResult = complement_email_service()->sendToComplementContact(
                     $complementId, current_operator_id(), true, true
                 );
-                if (($emailResult['status'] ?? '') === 'skipped') {
-                    throw new RuntimeException((string) $emailResult['message']);
-                }
-                flash('success', 'Se prepararon el PDF y el XML del complemento. ' . ($emailResult['message'] ?? ''));
+                flash('success', BillingEmailSender::resendMessage($emailResult));
                 redirect('?complement=list');
             } else {
                 throw new RuntimeException('Acción de complemento no permitida.');
@@ -1039,10 +1037,7 @@ try {
                 ignore_user_abort(true);
                 @set_time_limit(180);
                 $result = invoice_email_service()->sendToInvoiceContact($invoiceId, current_operator_id(), true, true);
-                if (($result['status'] ?? '') === 'skipped') {
-                    throw new RuntimeException((string) $result['message']);
-                }
-                flash('success', 'Se prepararon el PDF y el XML de Sistema 14 para el correo del cliente. ' . ($result['message'] ?? ''));
+                flash('success', BillingEmailSender::resendMessage($result));
                 redirect($invoiceListReturn);
             } elseif ($postAction === 'invoice_reprocess_ai' && $invoicePendingOnly) {
                 $invoiceId = filter_var($_POST['id'] ?? null, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
@@ -2102,7 +2097,7 @@ $passkeys = $securityModule ? passkey_repository()->publicCredentialsForUser(cur
             <?php else: ?>
                 <section class="report-intro"><p>Relación fiscal y aplicación del pago a sus facturas PPD.</p><span class="operation-badge"><?= e(trim((string) ($complement['uuid'] ?? '')) !== '' ? 'Timbrado' : 'Pendiente de timbrado') ?></span></section>
                 <section class="panel">
-                    <div class="panel-heading"><div><p class="eyebrow">Complemento #<?= e($complement['id']) ?></p><h2><?= e(($complement['serie'] ?? 'P') . ($complement['folio'] ?? '')) ?></h2><p class="panel-copy"><?= e($complement['uuid'] ?: 'Aún no tiene UUID fiscal') ?></p></div><div class="panel-actions"><?php if (trim((string) ($complement['uuid'] ?? '')) === ''): ?><?php if ($clientPortal === null || $clientPortal->canIssue((int) $complement['razon'])): ?><form method="post" data-confirm="¿Timbrar este complemento con el tratamiento fiscal definido al crearlo?" data-confirm-title="Timbrar complemento"><input type="hidden" name="csrf_token" value="<?= e(csrf_token()) ?>"><input type="hidden" name="action" value="complement_stamp"><input type="hidden" name="id" value="<?= e($complement['id']) ?>"><button type="submit" class="button primary">Timbrar complemento</button></form><?php endif; ?><?php else: ?><button type="button" class="button primary" data-complement-email-trigger data-complement-id="<?= e($complement['id']) ?>" data-complement-folio="<?= e(($complement['serie'] ?? 'P') . ($complement['folio'] ?? '')) ?>" data-complement-email="<?= e($complement['cliente_correo'] ?? '') ?>">Enviar a otro correo</button><?php endif; ?><a class="button" href="?complement=list">Volver</a></div></div>
+                    <div class="panel-heading"><div><p class="eyebrow">Complemento #<?= e($complement['id']) ?></p><h2><?= e(($complement['serie'] ?? 'P') . ($complement['folio'] ?? '')) ?></h2><p class="panel-copy"><?= e($complement['uuid'] ?: 'Aún no tiene UUID fiscal') ?></p></div><div class="panel-actions"><?php if (trim((string) ($complement['uuid'] ?? '')) === ''): ?><?php if ($clientPortal === null || $clientPortal->canIssue((int) $complement['razon'])): ?><form method="post" data-confirm="¿Timbrar este complemento con el tratamiento fiscal definido al crearlo?" data-confirm-title="Timbrar complemento"><input type="hidden" name="csrf_token" value="<?= e(csrf_token()) ?>"><input type="hidden" name="action" value="complement_stamp"><input type="hidden" name="id" value="<?= e($complement['id']) ?>"><button type="submit" class="button primary">Timbrar complemento</button></form><?php endif; ?><?php else: ?><button type="button" class="button primary" data-complement-email-trigger data-email-sender="<?= e(BillingEmailSender::label($complement)) ?>" data-complement-id="<?= e($complement['id']) ?>" data-complement-folio="<?= e(($complement['serie'] ?? 'P') . ($complement['folio'] ?? '')) ?>" data-complement-email="<?= e($complement['cliente_correo'] ?? '') ?>">Enviar a otro correo</button><?php endif; ?><a class="button" href="?complement=list">Volver</a></div></div>
                     <dl class="complement-detail-grid">
                         <div><dt>Empresa emisora</dt><dd><?= e($complement['empresa'] ?: '—') ?></dd></div><div><dt>Cliente</dt><dd><?= e($complement['cliente'] ?: '—') ?></dd></div>
                         <div><dt>Receptor</dt><dd><?= e($complement['receptor'] ?: '—') ?><small><?= e($complement['rfc'] ?: '') ?></small></dd></div><div><dt>Forma de pago</dt><dd><?= e(trim((string) ($complement['forma_pago'] ?? '—'))) ?></dd></div>
@@ -2137,8 +2132,8 @@ $passkeys = $securityModule ? passkey_repository()->publicCredentialsForUser(cur
                                     <a data-record-action data-action-label="Vista PDF" data-action-icon="▧" href="?document=complement_pdf&amp;id=<?= e($row['id']) ?>" target="_blank" rel="noopener">PDF</a>
                                     <form method="post" data-confirm="¿Eliminar este complemento pendiente y todas sus relaciones?" data-confirm-title="Eliminar complemento"><input type="hidden" name="csrf_token" value="<?= e(csrf_token()) ?>"><input type="hidden" name="action" value="complement_delete"><input type="hidden" name="id" value="<?= e($row['id']) ?>"><button type="submit" data-record-action data-action-label="Eliminar pendiente" data-action-icon="×" data-action-danger>Eliminar</button></form>
                                 <?php else: ?>
-                                    <form method="post" data-confirm="¿Reenviar por correo este complemento timbrado?" data-confirm-title="Reenviar complemento"><input type="hidden" name="csrf_token" value="<?= e(csrf_token()) ?>"><input type="hidden" name="action" value="complement_resend"><input type="hidden" name="id" value="<?= e($row['id']) ?>"><button type="submit" data-record-action data-action-label="Reenviar por correo" data-action-icon="↗">Reenviar</button></form>
-                                    <button type="button" data-record-action data-action-label="Enviar a otro correo" data-action-icon="mail" data-complement-email-trigger data-complement-id="<?= e($row['id']) ?>" data-complement-folio="<?= e(($row['serie'] ?? 'P') . ($row['folio_interno'] ?? $row['folio'] ?? '')) ?>" data-complement-email="<?= e($row['cliente_correo'] ?? '') ?>">Enviar a otro correo</button>
+                                    <form method="post" data-confirm="¿Reenviar el PDF y el XML al correo del cliente desde <?= e(BillingEmailSender::label($row)) ?>?" data-confirm-accept="Reenviar" data-confirm-title="Reenviar complemento"><input type="hidden" name="csrf_token" value="<?= e(csrf_token()) ?>"><input type="hidden" name="action" value="complement_resend"><input type="hidden" name="id" value="<?= e($row['id']) ?>"><button type="submit" data-record-action data-action-label="Reenviar por correo" data-action-icon="↗">Reenviar</button></form>
+                                    <button type="button" data-record-action data-action-label="Enviar a otro correo" data-action-icon="mail" data-complement-email-trigger data-email-sender="<?= e(BillingEmailSender::label($row)) ?>" data-complement-id="<?= e($row['id']) ?>" data-complement-folio="<?= e(($row['serie'] ?? 'P') . ($row['folio_interno'] ?? $row['folio'] ?? '')) ?>" data-complement-email="<?= e($row['cliente_correo'] ?? '') ?>">Enviar a otro correo</button>
                                     <button type="button" data-record-action data-action-label="Copiar UUID" data-action-icon="⧉" data-copy-uuid="<?= e($row['uuid']) ?>">Copiar UUID</button>
                                     <a data-record-action data-action-label="Descargar PDF" data-action-icon="▧" href="?document=complement_pdf&amp;id=<?= e($row['id']) ?>" target="_blank" rel="noopener">PDF</a>
                                     <a data-record-action data-action-label="Descargar XML" data-action-icon="&lt;/&gt;" href="?document=complement_xml&amp;id=<?= e($row['id']) ?>" target="_blank" rel="noopener">XML</a>
@@ -2399,9 +2394,9 @@ $passkeys = $securityModule ? passkey_repository()->publicCredentialsForUser(cur
                                     <button type="button" data-record-action data-action-label="Copiar UUID" data-action-icon="⧉" data-copy-uuid="<?= e($row['uuid']) ?>">Copiar UUID</button>
                                     <a data-record-action data-action-label="Ver PDF" data-action-icon="▧" href="?document=invoice_pdf&amp;id=<?= e($row['id']) ?>" target="_blank" rel="noopener">Ver PDF</a>
                                     <a data-record-action data-action-label="Descargar XML" data-action-icon="&lt;/&gt;" href="<?= e($clientPortal ? '?document=invoice_xml&id=' . $row['id'] : 'https://ultra.sistema14.com/api/gateWayFactura.php?factura=' . $row['id']) ?>" target="_blank" rel="noopener">XML</a>
-                                    <form method="post" data-confirm="¿Reenviar al correo principal del cliente el PDF y el XML timbrado?" data-confirm-title="Reenviar factura"><input type="hidden" name="csrf_token" value="<?= e(csrf_token()) ?>"><input type="hidden" name="action" value="invoice_resend"><input type="hidden" name="id" value="<?= e($row['id']) ?>"><button type="submit" data-record-action data-action-label="Reenviar por correo" data-action-icon="↗">Reenviar</button></form>
+                                    <form method="post" data-confirm="¿Reenviar el PDF y el XML al correo del cliente desde <?= e(BillingEmailSender::label($row)) ?>?" data-confirm-accept="Reenviar" data-confirm-title="Reenviar factura"><input type="hidden" name="csrf_token" value="<?= e(csrf_token()) ?>"><input type="hidden" name="action" value="invoice_resend"><input type="hidden" name="id" value="<?= e($row['id']) ?>"><button type="submit" data-record-action data-action-label="Reenviar por correo" data-action-icon="↗">Reenviar</button></form>
                                 <?php endif; ?>
-                                <button type="button" data-record-action data-action-label="Enviar a correo" data-action-icon="mail" data-invoice-email-trigger data-invoice-id="<?= e($row['id']) ?>" data-invoice-folio="<?= e(trim((string) (($row['serie'] ?? '') . ($row['folio'] ?? ''))) ?: ('#' . $row['id'])) ?>" data-invoice-email="<?= e($row['cliente_correo'] ?? '') ?>">Enviar a correo</button>
+                                <button type="button" data-record-action data-action-label="Enviar a correo" data-action-icon="mail" data-invoice-email-trigger data-email-sender="<?= e(BillingEmailSender::label($row)) ?>" data-invoice-id="<?= e($row['id']) ?>" data-invoice-folio="<?= e(trim((string) (($row['serie'] ?? '') . ($row['folio'] ?? ''))) ?: ('#' . $row['id'])) ?>" data-invoice-email="<?= e($row['cliente_correo'] ?? '') ?>">Enviar a correo</button>
                             </div>
                         </div>
                     </td>
@@ -3596,14 +3591,14 @@ $passkeys = $securityModule ? passkey_repository()->publicCredentialsForUser(cur
         <div class="glass-modal-copy">
             <p class="eyebrow">Mailchimp Transactional</p>
             <h2 id="invoiceEmailTitle">Enviar factura por correo</h2>
-            <p id="invoiceEmailDescription">Se adjuntará el PDF generado por Sistema 14 y el XML cuando esté disponible.</p>
+            <p id="invoiceEmailDescription">Se adjuntará el PDF y, cuando esté disponible, el XML timbrado.</p>
         </div>
         <form id="invoiceEmailForm" class="invoice-email-form" data-endpoint="?invoice_email=1">
             <input type="hidden" name="csrf_token" value="<?= e(csrf_token()) ?>">
             <input type="hidden" name="invoice_id" id="invoiceEmailInvoiceId" value="">
             <div class="invoice-email-document"><span>Factura seleccionada</span><strong id="invoiceEmailFolio">—</strong></div>
             <label class="field"><span>Correo destinatario *</span><input type="email" name="email" id="invoiceEmailRecipient" maxlength="100" autocomplete="email" placeholder="cliente@empresa.com" required></label>
-            <div class="invoice-email-sender"><span>Remitente</span><strong>no-reply@sistema14.org</strong></div>
+            <div class="invoice-email-sender"><span>Remitente</span><strong id="invoiceEmailSender"></strong></div>
             <div class="invoice-email-result" id="invoiceEmailResult" role="status" aria-live="polite" hidden></div>
             <div class="glass-modal-actions">
                 <button type="button" class="button" id="invoiceEmailCancel">Cancelar</button>
@@ -3619,14 +3614,14 @@ $passkeys = $securityModule ? passkey_repository()->publicCredentialsForUser(cur
         <div class="glass-modal-copy">
             <p class="eyebrow">Mailchimp Transactional</p>
             <h2 id="complementEmailTitle">Enviar complemento por correo</h2>
-            <p id="complementEmailDescription">Se adjuntarán el PDF generado por Sistema 14 y el XML timbrado.</p>
+            <p id="complementEmailDescription">Se adjuntarán el PDF y el XML timbrado.</p>
         </div>
         <form id="complementEmailForm" class="invoice-email-form" data-endpoint="?complement_email=1">
             <input type="hidden" name="csrf_token" value="<?= e(csrf_token()) ?>">
             <input type="hidden" name="complement_id" id="complementEmailComplementId" value="">
             <div class="invoice-email-document"><span>Complemento seleccionado</span><strong id="complementEmailFolio">—</strong></div>
             <label class="field"><span>Correo destinatario *</span><input type="email" name="email" id="complementEmailRecipient" maxlength="100" autocomplete="email" placeholder="destinatario@empresa.com" required></label>
-            <div class="invoice-email-sender"><span>Remitente</span><strong>no-reply@sistema14.org</strong></div>
+            <div class="invoice-email-sender"><span>Remitente</span><strong id="complementEmailSender"></strong></div>
             <div class="invoice-email-result" id="complementEmailResult" role="status" aria-live="polite" hidden></div>
             <div class="glass-modal-actions">
                 <button type="button" class="button" id="complementEmailCancel">Cancelar</button>
@@ -3881,6 +3876,7 @@ $passkeys = $securityModule ? passkey_repository()->publicCredentialsForUser(cur
     const invoiceEmailRecipient = document.getElementById('invoiceEmailRecipient');
     const invoiceEmailInvoiceId = document.getElementById('invoiceEmailInvoiceId');
     const invoiceEmailFolio = document.getElementById('invoiceEmailFolio');
+    const invoiceEmailSender = document.getElementById('invoiceEmailSender');
     const invoiceEmailResult = document.getElementById('invoiceEmailResult');
     const invoiceEmailSend = document.getElementById('invoiceEmailSend');
     const invoiceEmailCancel = document.getElementById('invoiceEmailCancel');
@@ -3900,6 +3896,7 @@ $passkeys = $securityModule ? passkey_repository()->publicCredentialsForUser(cur
         invoiceEmailInvoiceId.value = button.dataset.invoiceId || '';
         invoiceEmailFolio.textContent = button.dataset.invoiceFolio || `#${button.dataset.invoiceId || ''}`;
         invoiceEmailRecipient.value = button.dataset.invoiceEmail || '';
+        invoiceEmailSender.textContent = button.dataset.emailSender;
         invoiceEmailResult.hidden = true;
         invoiceEmailResult.className = 'invoice-email-result';
         invoiceEmailResult.textContent = '';
@@ -3940,6 +3937,7 @@ $passkeys = $securityModule ? passkey_repository()->publicCredentialsForUser(cur
                 headers: {'Accept': 'application/json'},
             });
             const data = await response.json();
+            if (data.result?.from) invoiceEmailSender.textContent = `${data.result.fromName} <${data.result.from}>`;
             if (!response.ok || !data.ok) throw new Error(data.message || data.result?.message || 'Mailchimp no aceptó el correo.');
             const status = String(data.result?.status || 'sent');
             invoiceEmailResult.className = `invoice-email-result is-success is-${status}`;
@@ -3969,6 +3967,7 @@ $passkeys = $securityModule ? passkey_repository()->publicCredentialsForUser(cur
     const complementEmailRecipient = document.getElementById('complementEmailRecipient');
     const complementEmailComplementId = document.getElementById('complementEmailComplementId');
     const complementEmailFolio = document.getElementById('complementEmailFolio');
+    const complementEmailSender = document.getElementById('complementEmailSender');
     const complementEmailResult = document.getElementById('complementEmailResult');
     const complementEmailSend = document.getElementById('complementEmailSend');
     const complementEmailCancel = document.getElementById('complementEmailCancel');
@@ -3988,6 +3987,7 @@ $passkeys = $securityModule ? passkey_repository()->publicCredentialsForUser(cur
         complementEmailComplementId.value = button.dataset.complementId || '';
         complementEmailFolio.textContent = button.dataset.complementFolio || `#${button.dataset.complementId || ''}`;
         complementEmailRecipient.value = button.dataset.complementEmail || '';
+        complementEmailSender.textContent = button.dataset.emailSender;
         complementEmailResult.hidden = true;
         complementEmailResult.className = 'invoice-email-result';
         complementEmailResult.textContent = '';
@@ -4028,6 +4028,7 @@ $passkeys = $securityModule ? passkey_repository()->publicCredentialsForUser(cur
                 headers: {'Accept': 'application/json'},
             });
             const data = await response.json();
+            if (data.result?.from) complementEmailSender.textContent = `${data.result.fromName} <${data.result.from}>`;
             if (!response.ok || !data.ok) throw new Error(data.message || data.result?.message || 'Mailchimp no aceptó el correo.');
             const status = String(data.result?.status || 'sent');
             complementEmailResult.className = `invoice-email-result is-success is-${status}`;

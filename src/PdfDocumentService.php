@@ -53,12 +53,11 @@ final class PdfDocumentService
         }
     }
 
-    public function invoice(int $id): array
+    public function invoice(int $id, ?string $senderName = null): array
     {
         $invoice = $this->invoiceData($id);
         $details = $this->invoiceDetails($id);
-        $pdf = $this->document();
-        $this->coverHeader($pdf, 'FACTURA', $invoice);
+        $pdf = $this->fiscalDocument('FACTURA', $invoice, $senderName);
         $this->fiscalIdentity($pdf, $invoice, 'CFDI de ingreso');
         $this->parties($pdf, $invoice);
         $this->invoiceMetaBar($pdf, $invoice);
@@ -69,12 +68,11 @@ final class PdfDocumentService
         return ['bytes' => $pdf->Output('S'), 'filename' => $name];
     }
 
-    public function complement(int $id): array
+    public function complement(int $id, ?string $senderName = null): array
     {
         $complement = $this->complementData($id);
         $relations = $this->complementRelations($id);
-        $pdf = $this->document();
-        $this->coverHeader($pdf, 'COMPLEMENTO DE PAGO', $complement);
+        $pdf = $this->fiscalDocument('COMPLEMENTO DE PAGO', $complement, $senderName);
         $this->fiscalIdentity($pdf, $complement, 'CFDI de recepción de pagos');
         $this->parties($pdf, $complement);
         $this->complementMetaBar($pdf, $complement);
@@ -171,14 +169,14 @@ final class PdfDocumentService
         ];
     }
 
-    private function document(string $title = 'Documento fiscal - Sistema 14'): FiscalPdf
+    private function document(string $title, string $author = 'Sistema 14'): FiscalPdf
     {
         $pdf = new FiscalPdf('P', 'mm', 'Letter');
         $pdf->SetMargins(self::LEFT, 12, self::LEFT);
         $pdf->SetAutoPageBreak(true, 16);
         $pdf->AliasNbPages();
         $pdf->SetTitle($pdf->encode($title));
-        $pdf->SetAuthor($pdf->encode('Sistema 14'));
+        $pdf->SetAuthor($pdf->encode($author));
         $pdf->AddPage();
         return $pdf;
     }
@@ -347,8 +345,10 @@ final class PdfDocumentService
         $pdf->MultiCell(self::CONTENT - 8, 3.5, $pdf->encode($this->limit($notes, 1000)), 0, 'L');
     }
 
-    private function coverHeader(FiscalPdf $pdf, string $type, array $row): void
+    private function fiscalDocument(string $type, array $row, ?string $senderName): FiscalPdf
     {
+        $author = $senderName ?? 'Sistema 14';
+        $pdf = $this->document('Documento fiscal - ' . $author, $author);
         $logo = $this->logoPath($row['logo'] ?? null);
         if ($logo !== null) {
             $logoPath = $logo['path'];
@@ -370,7 +370,7 @@ final class PdfDocumentService
                     @unlink($logoPath);
                 }
             }
-        } else {
+        } elseif ($senderName === null) {
             $pdf->SetFont('Arial', 'B', 14);
             $pdf->SetTextColor(...FiscalPdf::NAVY);
             $pdf->SetXY(15, 13);
@@ -400,6 +400,7 @@ final class PdfDocumentService
         $pdf->SetTextColor(205, 213, 226);
         $pdf->SetXY(142, 34);
         $pdf->Cell(57, 4, 'CFDI v4.0  |  ' . $this->status($row), 0, 0, 'C');
+        return $pdf;
     }
 
     private function fiscalIdentity(FiscalPdf $pdf, array $row, string $subtitle): void

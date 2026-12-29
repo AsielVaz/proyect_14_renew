@@ -47,6 +47,8 @@ El alta conserva el estado `Pendiente` y no emite automáticamente. Desde el lis
 
 Cada fila ofrece un menú contextual con clic derecho y un botón visible de acciones. Para pendientes contiene edición, timbrado, PDF previo, PRE XML y eliminación. Para timbradas contiene PDF, XML y reenvío por correo. Todas las escrituras usan sesión, CSRF y confirmación.
 
+El envío automático y los reenvíos de facturas y complementos muestran la razón social de la emisora (`empresas.razon`) y usan `empresas.correo_conta`. Si el correo está vacío o es inválido, se conserva la razón social y se usa `no-reply@sistema14.org`. Si falta la razón social, se muestra «Facturación». La dirección utilizada queda en `facturas_correo.correo_origen`. La copia del PDF para correo usa la emisora como autora y omite la marca de la plataforma. El XML se adjunta sin cambios.
+
 Las facturas PPD incluyen la acción **Hacer complemento de pago**. La acción abre el alta de complementos con empresa, cliente y clave corta precargados y bloqueados, y relaciona la factura con su saldo pendiente vigente.
 
 La acción **Ver complementos asociados** muestra únicamente los complementos aplicados a la factura, su cantidad, los importes pagados y el saldo restante vigente.

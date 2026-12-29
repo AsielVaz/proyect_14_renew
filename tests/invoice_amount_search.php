@@ -13,7 +13,7 @@ $assert = static function (bool $condition, string $message): void {
 
 try {
     $pdo->exec('CREATE TEMPORARY TABLE clientes (id INT PRIMARY KEY, nombre VARCHAR(100), correo VARCHAR(100))');
-    $pdo->exec('CREATE TEMPORARY TABLE empresas (id INT PRIMARY KEY, razon VARCHAR(150))');
+    $pdo->exec('CREATE TEMPORARY TABLE empresas (id INT PRIMARY KEY, razon VARCHAR(150), correo_conta VARCHAR(100))');
     $pdo->exec('CREATE TEMPORARY TABLE claves_cortas (id INT PRIMARY KEY, rfc VARCHAR(50), razon_social VARCHAR(150))');
     $pdo->exec('CREATE TEMPORARY TABLE formas_pago (id INT PRIMARY KEY, forma_pago VARCHAR(100))');
     $pdo->exec('CREATE TEMPORARY TABLE metodos_pago (id INT PRIMARY KEY, metodo_pago VARCHAR(100))');
@@ -30,7 +30,7 @@ try {
     )');
 
     $pdo->exec("INSERT INTO clientes VALUES (1, 'Cliente de prueba', 'cliente@example.test')");
-    $pdo->exec("INSERT INTO empresas VALUES (1, 'Empresa de prueba')");
+    $pdo->exec("INSERT INTO empresas VALUES (1, 'Empresa de prueba', 'conta@example.test')");
     $pdo->exec("INSERT INTO claves_cortas VALUES (1, 'RFC010101AA1', 'Receptor de prueba')");
     $pdo->exec("INSERT INTO formas_pago VALUES (1, 'Transferencia')");
     $pdo->exec("INSERT INTO metodos_pago VALUES (1, 'PUE')");

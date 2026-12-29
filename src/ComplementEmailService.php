@@ -10,8 +10,6 @@ use Throwable;
 
 final class ComplementEmailService
 {
-    private const FROM_EMAIL = 'no-reply@sistema14.org';
-    private const FROM_NAME = 'Sistema 14 - Facturación';
     private const API_URL = 'https://mandrillapp.com/api/1.4/messages/send';
     private const XML_BASE_URL = 'https://ultra.sistema14.com/api/xml/firmados-comp/';
 
@@ -68,7 +66,8 @@ final class ComplementEmailService
         }
         if (!$allowRapidDuplicate) $this->preventRapidDuplicate($complementId, $recipient);
 
-        $pdf = $this->documents->complement($complementId);
+        $complement['empresa'] = BillingEmailSender::name($complement['empresa']);
+        $pdf = $this->documents->complement($complementId, $complement['empresa']);
         $pdfBytes = (string) ($pdf['bytes'] ?? '');
         if (strlen($pdfBytes) < 5 || !str_starts_with($pdfBytes, '%PDF-')) {
             throw new RuntimeException('No fue posible generar un PDF válido; el correo no se envió para evitar adjuntos incompletos.');
@@ -80,7 +79,7 @@ final class ComplementEmailService
 
         $folio = trim((string) ($complement['serie'] ?? 'P') . (string) ($complement['folio_internal'] ?? $complement['folio'] ?? ''));
         if ($folio === '') $folio = '#' . $complementId;
-        $subject = 'Complemento de pago ' . $folio . ' - ' . (string) ($complement['empresa'] ?? 'Sistema 14');
+        $subject = 'Complemento de pago ' . $folio . ' - ' . $complement['empresa'];
         $attachments = [
             [
                 'type' => 'application/pdf',
@@ -94,8 +93,8 @@ final class ComplementEmailService
             ],
         ];
         $message = [
-            'from_email' => self::FROM_EMAIL,
-            'from_name' => self::FROM_NAME,
+            'from_email' => BillingEmailSender::address($complement['correo_conta']),
+            'from_name' => $complement['empresa'],
             'to' => $this->recipients($recipient, $complement, $includeInvoiceCopies),
             'subject' => $subject,
             'html' => $this->html($complement, $folio),
@@ -107,7 +106,7 @@ final class ComplementEmailService
             'auto_text' => true,
         ];
 
-        $auditId = $this->beginAudit($complement, $recipient, $subject);
+        $auditId = $this->beginAudit($complement, $message['from_email'], $recipient, $subject);
         try {
             $response = $this->sendMandrill($message);
             $accepted = in_array($response['status'], ['sent', 'queued', 'scheduled'], true);
@@ -125,7 +124,8 @@ final class ComplementEmailService
             return $response + [
                 'complementId' => $complementId,
                 'recipient' => $recipient,
-                'from' => self::FROM_EMAIL,
+                'from' => $message['from_email'],
+                'fromName' => $message['from_name'],
                 'attachmentCount' => 2,
             ];
         } catch (Throwable $exception) {
@@ -143,7 +143,7 @@ final class ComplementEmailService
         $query = $this->pdo->prepare('SELECT fc.id, fc.serie, fc.folio, fc.uuid, fc.total_factura,
             fc.xml_firmado, fc.razon AS company_id, fc.fecha_pago,
             ' . $client . ' AS client_id,
-            e.razon AS empresa, e.rfc AS empresa_rfc,
+            e.razon AS empresa, e.rfc AS empresa_rfc, e.correo_conta,
             c.nombre AS cliente, NULLIF(TRIM(c.correo2), "") AS client_email,
             c.correo2_2_f AS client_email_copy_1, c.correo2_3_f AS client_email_copy_2,
             cc.razon_social AS receptor, cc.rfc AS receptor_rfc,
@@ -239,7 +239,7 @@ final class ComplementEmailService
         }
     }
 
-    private function beginAudit(array $complement, string $recipient, string $subject): int
+    private function beginAudit(array $complement, string $sender, string $recipient, string $subject): int
     {
         $query = $this->pdo->prepare('INSERT INTO facturas_correo
             (correo_origen, correo_destino, tamplate, empresa_origen, empresa_destino,
@@ -247,7 +247,7 @@ final class ComplementEmailService
             VALUES (:origin, :destination, :template, :origin_company, :destination_company,
              NOW(), 0, :amount, :response, :document)');
         $query->execute([
-            'origin' => self::FROM_EMAIL, 'destination' => $recipient,
+            'origin' => $sender, 'destination' => $recipient,
             'template' => mb_substr($subject, 0, 1024),
             'origin_company' => (int) ($complement['company_id'] ?? 0) ?: null,
             'destination_company' => (int) ($complement['client_id'] ?? 0) ?: null,
@@ -317,25 +317,26 @@ final class ComplementEmailService
 
     private function html(array $complement, string $folio): string
     {
-        $company = $this->escape((string) ($complement['empresa'] ?? 'Sistema 14'));
+        $company = $this->escape($complement['empresa']);
         $receiver = $this->escape((string) (($complement['receptor'] ?? '') ?: ($complement['cliente'] ?? 'Cliente')));
         $uuid = $this->escape(strtoupper((string) ($complement['uuid'] ?? '')));
         $paymentDate = trim((string) ($complement['fecha_pago'] ?? ''));
         $paymentDate = $paymentDate !== '' ? date('d/m/Y', strtotime($paymentDate) ?: time()) : '—';
-        return '<!doctype html><html lang="es"><head><meta name="viewport" content="width=device-width,initial-scale=1">'
+        return '<!doctype html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">'
+            . '<title>Complemento de pago ' . $this->escape($folio) . ' - ' . $company . '</title>'
             . '<style>@media(max-width:640px){.email-pad{padding:18px!important}.email-title{font-size:23px!important}.email-data td{display:block!important;width:auto!important;border-left:0!important;border-top:1px solid #e7e2de}.email-data td:first-child{border-top:0}}</style></head>'
-            . '<body style="margin:0;background:#f5f2ef;font-family:Arial,Helvetica,sans-serif;color:#242326">'
+            . '<body style="margin:0;background:#f5f2ef;font-family:Arial,Helvetica,sans-serif;color:#242326;overflow-wrap:anywhere">'
             . '<table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr><td align="center" class="email-pad" style="padding:30px 18px">'
             . '<table role="presentation" width="620" cellpadding="0" cellspacing="0" style="width:100%;max-width:620px;background:#fff;border:1px solid #e2d8d1;border-radius:18px;overflow:hidden">'
-            . '<tr><td style="padding:26px 30px;background:#171515;border-left:6px solid #f56600;color:#fff"><div style="font-size:11px;font-weight:800;letter-spacing:1.5px;color:#ff9a55">SISTEMA 14</div>'
+            . '<tr><td style="padding:26px 30px;background:#171515;border-left:6px solid #f56600;color:#fff"><div style="font-size:13px;font-weight:800;color:#ff9a55">' . $company . '</div>'
             . '<div class="email-title" style="margin-top:7px;font-size:27px;font-weight:800">Complemento de pago ' . $this->escape($folio) . '</div><div style="margin-top:7px;color:#c9c2be;font-size:13px">CFDI timbrado · Documentos adjuntos</div></td></tr>'
             . '<tr><td class="email-pad" style="padding:30px"><p style="margin:0 0 16px;font-size:16px">Hola,</p>'
             . '<p style="margin:0 0 22px;line-height:1.65;color:#514d4a">Adjuntamos el complemento de pago emitido por <strong style="color:#242326">' . $company . '</strong> para <strong style="color:#242326">' . $receiver . '</strong>.</p>'
             . '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" class="email-data" style="background:#faf8f6;border:1px solid #e7e2de;border-radius:12px;overflow:hidden"><tr>'
-            . '<td width="50%" style="padding:16px 18px"><small style="display:block;color:#8a7f78;font-size:10px;font-weight:bold;letter-spacing:1px">MONTO DEL PAGO</small><strong style="display:block;margin-top:5px;font-size:21px;color:#e85f00">$' . number_format((float) ($complement['total_factura'] ?? 0), 2) . '</strong></td>'
-            . '<td width="50%" style="padding:16px 18px;border-left:1px solid #e7e2de"><small style="display:block;color:#8a7f78;font-size:10px;font-weight:bold;letter-spacing:1px">FECHA DE PAGO</small><strong style="display:block;margin-top:7px">' . $this->escape($paymentDate) . '</strong></td></tr></table>'
+            . '<td width="50%" style="padding:16px 18px"><small style="display:block;color:#675c55;font-size:11px;font-weight:bold;letter-spacing:1px">MONTO DEL PAGO</small><strong style="display:block;margin-top:5px;font-size:21px;color:#b74700">$' . number_format((float) ($complement['total_factura'] ?? 0), 2) . '</strong></td>'
+            . '<td width="50%" style="padding:16px 18px;border-left:1px solid #e7e2de"><small style="display:block;color:#675c55;font-size:11px;font-weight:bold;letter-spacing:1px">FECHA DE PAGO</small><strong style="display:block;margin-top:7px">' . $this->escape($paymentDate) . '</strong></td></tr></table>'
             . '<p style="margin:20px 0 0;padding:13px 15px;background:#fff7f1;border-left:3px solid #f56600;color:#615a55;font-size:12px;line-height:1.55"><strong>UUID:</strong><br>' . $uuid . '</p>'
-            . '<p style="margin:24px 0 0;color:#8a817c;font-size:12px;line-height:1.5">Se adjuntan el PDF generado por Sistema 14 y el XML timbrado. Este mensaje fue enviado automáticamente desde sistema14.org.</p>'
+            . '<p style="margin:24px 0 0;color:#615a55;font-size:12px;line-height:1.5">Se adjuntan el PDF y el XML timbrado del complemento de pago.</p>'
             . '</td></tr></table></td></tr></table></body></html>';
     }
 
@@ -343,7 +344,7 @@ final class ComplementEmailService
     {
         return implode("\n", [
             'Complemento de pago ' . $folio,
-            'Emisor: ' . (string) ($complement['empresa'] ?? 'Sistema 14'),
+            'Emisor: ' . $complement['empresa'],
             'Receptor: ' . (string) (($complement['receptor'] ?? '') ?: ($complement['cliente'] ?? 'Cliente')),
             'Monto: $' . number_format((float) ($complement['total_factura'] ?? 0), 2),
             'UUID: ' . strtoupper((string) ($complement['uuid'] ?? '')),

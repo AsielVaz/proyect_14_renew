@@ -22,7 +22,7 @@ $html = $htmlMethod->invoke($service, [
 ], 'P123');
 assert(str_contains($html, 'Complemento de pago P123'));
 assert(str_contains($html, 'no-reply') === false);
-assert(str_contains($html, 'sistema14.org'));
+assert(!preg_match('/sistema\s*14/i', $html) && str_contains($html, 'Empresa de prueba'));
 assert(str_contains($html, '@media(max-width:640px)'));
 assert(str_contains($html, '$1,250.50'));
 
@@ -30,7 +30,7 @@ $xmlMethod = $reflection->getMethod('isXml');
 $uuid = '9560DCA5-C650-42D3-BEF4-80D91A6DBE92';
 assert($xmlMethod->invoke($service, '<cfdi:Comprobante UUID="' . $uuid . '"></cfdi:Comprobante>', $uuid) === true);
 assert($xmlMethod->invoke($service, '<html>error</html>', $uuid) === false);
-assert($reflection->getConstant('FROM_EMAIL') === 'no-reply@sistema14.org');
+assert(App\BillingEmailSender::address(null) === 'no-reply@sistema14.org');
 
 $localUuid = '04B8F924-ECD7-4A9E-A899-9265B23036D4';
 $localDirectory = $storageRoot . '/123';

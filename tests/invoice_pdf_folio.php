@@ -13,7 +13,7 @@ if ($pdfSource === false || $emailSource === false || $indexSource === false) {
 $checks = [
     'el PDF usa directamente facturas.folio' => str_contains($pdfSource, 'f.folio AS folio_interno'),
     'el PDF ya no consulta facturas_folios' => !str_contains($pdfSource, 'facturas_folios'),
-    'el correo genera el PDF con el servicio compartido' => str_contains($emailSource, '$this->documents->invoice($invoiceId)'),
+    'el correo genera el PDF con el servicio compartido y el nombre de la emisora' => str_contains($emailSource, '$this->documents->invoice($invoiceId, $invoice[\'empresa\'])'),
     'la vista y descarga usan el servicio compartido' => str_contains($indexSource, "'invoice_pdf' => pdf_document_service()->invoice((int) \$documentId)"),
 ];
 

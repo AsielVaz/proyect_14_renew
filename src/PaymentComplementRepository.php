@@ -62,7 +62,7 @@ final class PaymentComplementRepository
         $query = $this->pdo->prepare("SELECT fc.id, fc.serie, fc.folio, fc.razon AS company_id, fc.total_factura,
             fc.uuid, fc.fecha_timbrado, fc.fecha_pago, fc.status, fc.status_error,
             fc.cadena AS tipo_complemento, c.nombre AS cliente,
-            NULLIF(TRIM(c.correo2), '') AS cliente_correo, e.razon AS empresa,
+            NULLIF(TRIM(c.correo2), '') AS cliente_correo, e.razon AS empresa, e.correo_conta,
             cc.razon_social AS receptor, cc.rfc, fp.forma_pago,
             COALESCE(cf.folio, fc.folio) AS folio_interno,
             (SELECT COUNT(*) FROM facturar_rel_complementos rel WHERE rel.id_complemento = fc.id{$relatedInvoices}) AS facturas_relacionadas
@@ -364,7 +364,7 @@ final class PaymentComplementRepository
         $paymentId = $this->portal === null ? '' :
             '(SELECT p.id FROM pagos p WHERE p.id = fc.id_pago' . $this->portal->scope('p.nombre') . ') AS visible_payment_id,';
         $query = $this->pdo->prepare('SELECT fc.*, ' . $paymentId . ' c.nombre AS cliente,
-            NULLIF(TRIM(c.correo2), "") AS cliente_correo, e.razon AS empresa,
+            NULLIF(TRIM(c.correo2), "") AS cliente_correo, e.razon AS empresa, e.correo_conta,
             cc.razon_social AS receptor, cc.rfc, fp.forma_pago
             FROM facturas_complementos fc
             LEFT JOIN clientes c ON c.id = fc.nombre

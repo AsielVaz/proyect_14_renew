@@ -4550,7 +4550,7 @@ tbody tr:hover {
     padding: 15px;
     border: 1px solid var(--glass-border);
     border-radius: var(--radius-panel);
-    background: var(--glass-background);
+    background: var(--color-surface);
     box-shadow: var(--glass-shadow);
     backdrop-filter: blur(var(--glass-blur)) saturate(145%);
     -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(145%);
@@ -4596,9 +4596,13 @@ tbody tr:hover {
     font-size: 13px;
 }
 
+#confirmationMessage,
+.glass-toast p {
+    overflow-wrap: anywhere;
+}
+
 .glass-toast.toast-persistent p {
     white-space: pre-wrap;
-    overflow-wrap: anywhere;
 }
 
 .toast-close {
@@ -4777,8 +4781,9 @@ tbody tr:hover {
     text-align: right;
 }
 
-.invoice-email-document strong {
-    color: var(--color-primary-dark);
+.invoice-email-document strong,
+.invoice-email-form .button:not(.primary):hover {
+    color: var(--color-label);
 }
 
 .invoice-email-result {
@@ -7171,6 +7176,12 @@ body.has-invoice-email-modal {
 }
 
 @media (max-width: 850px) {
+    .toast-stack {
+        /* Deja libre la barra de navegación móvil de 72 px. */
+        top: 88px;
+        right: 16px;
+    }
+
     .calculator-modal-wide .calculator-form {
         grid-template-columns: 1fr;
     }
@@ -7307,11 +7318,6 @@ body.has-invoice-email-modal {
 
     .inline-operation {
         grid-template-columns: 1fr;
-    }
-
-    .toast-stack {
-        top: 16px;
-        right: 16px;
     }
 
     .search > input {
