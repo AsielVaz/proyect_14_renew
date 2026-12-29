@@ -56,7 +56,6 @@
         button.className = 'search-select-trigger';
         button.setAttribute('aria-haspopup', 'listbox');
         button.setAttribute('aria-expanded', 'false');
-        button.setAttribute('aria-label', `Buscar y seleccionar: ${fieldLabel}`);
 
         const buttonLabel = document.createElement('span');
         buttonLabel.className = 'search-select-label';
@@ -75,6 +74,7 @@
             const selected = select.selectedOptions[0];
             const label = selected?.textContent.trim() || 'Seleccionar…';
             buttonLabel.textContent = label;
+            button.setAttribute('aria-label', `${fieldLabel}, ${label}`);
             button.title = label;
             button.disabled = select.disabled;
             button.setAttribute('aria-disabled', String(select.disabled));
@@ -217,6 +217,7 @@
         };
 
         button.addEventListener('click', open);
+        select.addEventListener('select:sync', sync);
         select.addEventListener('change', () => {
             button.classList.remove('is-invalid');
             sync();

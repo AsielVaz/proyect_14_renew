@@ -284,11 +284,19 @@ $movementAction = $movement['action'] ?? null;
 $invoiceView = (string) ($_GET['invoice'] ?? '');
 $invoiceDistributionArea = $invoiceView === 'area-desahogo';
 $invoiceListView = $invoiceView === 'list' || $invoiceDistributionArea;
-$invoiceModule = $invoiceListView || in_array($invoiceView, ['create', 'complements', 'desahogo'], true);
+$editingInvoice = $invoiceView === 'edit';
+$invoiceModule = $invoiceListView || in_array($invoiceView, ['create', 'edit', 'complements', 'desahogo'], true);
 $invoiceCreatedBy = $invoiceDistributionArea ? App\InvoiceDistributionService::PROCESS_USER : null;
 $invoiceListReturn = $invoiceDistributionArea ? '?' . http_build_query($_GET) : '?invoice=list';
+$invoiceEditFilters = array_intersect_key($_GET, array_flip(['q', 'from', 'to', 'pending', 'automatic', 'payment_status', 'payment_method', 'page']));
+if ($invoiceDistributionArea) $invoiceEditFilters['area'] = '1';
+if ($editingInvoice) {
+    $returnView = $clientPortal === null && ($_GET['area'] ?? '') === '1' ? 'area-desahogo' : 'list';
+    $invoiceListReturn = '?' . http_build_query(['invoice' => $returnView] + $invoiceEditFilters);
+}
 $invoiceTitle = match ($invoiceView) {
     'create' => 'Crear factura',
+    'edit' => 'Editar factura',
     'complements' => 'Complementos asociados',
     'desahogo' => 'Desahogo facturas',
     'area-desahogo' => 'Área de desahogo',
@@ -950,7 +958,14 @@ try {
                 throw new RuntimeException('Acción de complemento no permitida.');
             }
         } elseif ($invoiceModule) {
-            if (in_array($postAction, ['invoice_create', 'invoice_stamp'], true)) {
+            if ($editingInvoice) {
+                if ($postAction !== 'invoice_update' || !$id || (int) ($_POST['invoice_id'] ?? 0) !== $id) {
+                    throw new RuntimeException('La solicitud no coincide con la factura en edición.');
+                }
+                invoice_repository()->updatePending($id, $_POST, current_operator_id());
+                flash('success', 'Se guardaron los cambios de la factura #' . $id . '. Sigue pendiente de timbrado.');
+                redirect($invoiceListReturn);
+            } elseif (in_array($postAction, ['invoice_create', 'invoice_stamp'], true)) {
                 $operatorId = current_operator_id();
                 $isNewInvoice = $postAction === 'invoice_create';
                 $stampOnSave = $isNewInvoice && ($_POST['stamp_on_save'] ?? '') === '1';
@@ -1277,6 +1292,10 @@ try {
         echo json_encode(['ok' => false, 'message' => $errorMessage], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_INVALID_UTF8_SUBSTITUTE);
         exit;
     }
+    if ($editingInvoice) {
+        flash('error', $exception instanceof PDOException ? 'No se pudieron guardar los cambios de la factura.' : $exception->getMessage());
+        redirect($invoiceListReturn);
+    }
     flash('error', $exception->getMessage());
     if ($catalog && $key === 'usuarios' && ($postAction ?? '') === 'save') {
         redirect('?' . http_build_query(['catalog' => 'usuarios', 'action' => 'form', 'id' => $id]));
@@ -1313,6 +1332,16 @@ if ($movementKey === 'asignados' && $action === 'assign-document') {
 $complementPrefill = null;
 $complementPaymentPrefill = null;
 $invoicePaymentPrefill = null;
+$invoiceEdit = null;
+if ($editingInvoice) {
+    try {
+        $invoiceEdit = invoice_repository()->pendingForEdit((int) $id);
+        $invoiceTitle .= ' #' . $invoiceEdit['id'];
+    } catch (RuntimeException $exception) {
+        flash('error', $exception instanceof PDOException ? 'No se pudo abrir la factura.' : $exception->getMessage());
+        redirect($invoiceListReturn);
+    }
+}
 if ($complementView === 'create' && (isset($_GET['invoice_id']) || isset($_GET['payment_id']))) {
     $fromPayment = !isset($_GET['invoice_id']);
     try {
@@ -1538,7 +1567,7 @@ $passkeys = $securityModule ? passkey_repository()->publicCredentialsForUser(cur
         <details class="catalog-menu" <?= $invoiceModule || $complementModule || $isManualReconciliation ? 'open' : '' ?>>
             <summary><span><span class="nav-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3h10l3 3v15H6V3Zm10 0v4h4M9 11h6m-6 4h6m-6 4h4"/></svg></span> Facturación</span><span class="chevron"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="m6 8 4 4 4-4"/></svg></span></summary>
             <div class="catalog-links">
-                <a class="<?= $invoiceView === 'list' ? 'active' : '' ?>" href="?invoice=list"><span></span>Facturas</a>
+                <a class="<?= $invoiceView === 'list' || $editingInvoice ? 'active' : '' ?>" href="?invoice=list"><span></span>Facturas</a>
                 <?php if ($clientPortal === null): ?><a class="<?= $invoiceView === 'desahogo' ? 'active' : '' ?>" href="?invoice=desahogo"><span></span>Desahogo facturas</a><?php endif; ?>
                 <?php if ($clientPortal === null): ?><a class="<?= $invoiceDistributionArea ? 'active' : '' ?>" href="?invoice=area-desahogo"><span></span>Área de desahogo</a><?php endif; ?>
                 <a class="<?= $complementModule ? 'active' : '' ?>" href="?complement=list"><span></span>Complementos de pago</a>
@@ -2124,22 +2153,39 @@ $passkeys = $securityModule ? passkey_repository()->publicCredentialsForUser(cur
     <?php elseif ($invoiceModule): ?>
         <?php if ($invoiceView === 'desahogo'): ?>
             <?php require APP_ROOT . '/views/invoice-distribution.php'; ?>
-        <?php elseif ($invoiceView === 'create'): ?>
+        <?php elseif ($invoiceView === 'create' || $editingInvoice): ?>
             <?php
             $invoiceData = invoice_repository()->formData();
-            $invoiceInitialCompanyId = (int) ($invoicePaymentPrefill['company_id'] ?? 0);
-            $invoiceInitialClientId = (int) ($invoicePaymentPrefill['client_id'] ?? $clientPortal?->walletId ?? 0);
-            $invoiceInitialReceiverId = (int) ($invoicePaymentPrefill['receiver_id'] ?? 0);
+            $prefill = $invoiceEdit ?? $invoicePaymentPrefill;
+            $invoiceInitialCompanyId = (int) ($prefill['company_id'] ?? 0);
+            $invoiceInitialClientId = (int) ($prefill['client_id'] ?? $clientPortal?->walletId ?? 0);
+            $invoiceInitialReceiverId = (int) ($prefill['receiver_id'] ?? 0);
+            if ($editingInvoice) {
+                $invoiceData['companies'] = array_filter($invoiceData['companies'], static fn (array $company): bool => (int) $company['id'] !== 132);
+            }
             if ($clientPortal && !$clientPortal->canIssue($invoiceInitialCompanyId)) {
                 $invoiceInitialCompanyId = !$invoicePaymentPrefill && count($invoiceData['companies']) === 1 ? (int) $invoiceData['companies'][0]['id'] : 0;
             }
             ?>
-            <section class="report-intro"><p>Genera facturas con los catálogos de empresas, clientes, razones sociales, conceptos y claves fiscales de Sistema 14.</p><span class="operation-badge">Guardado transaccional</span></section>
-            <form method="post" id="invoiceForm" data-confirm="¿Guardar esta factura y todos sus conceptos?" data-confirm-title="Confirmar factura"<?= $invoicePaymentPrefill ? ' data-prefill-receiver="' . e($invoiceInitialReceiverId) . '"' : '' ?><?= isset($invoicePaymentPrefill['withdrawal_id']) ? ' data-reconciliation-amount="' . e($invoicePaymentPrefill['amount']) . '"' : '' ?>>
-                <input type="hidden" name="csrf_token" value="<?= e(csrf_token()) ?>"><input type="hidden" name="action" value="invoice_create">
-                <input type="hidden" name="stamp_submission" value="<?= e(bin2hex(random_bytes(16))) ?>">
+            <?php if ($editingInvoice): ?>
+                <section class="report-intro"><p><strong><?= e(trim($invoiceEdit['serie'] . $invoiceEdit['folio']) ?: 'Factura #' . $id) ?></strong> · El folio se conserva al guardar. El timbrado se realiza desde el listado.</p><span class="operation-badge">Sin UUID</span></section>
+            <?php else: ?>
+                <section class="report-intro"><p>Genera facturas con los catálogos de empresas, clientes, razones sociales, conceptos y claves fiscales de Sistema 14.</p><span class="operation-badge">Guardado transaccional</span></section>
+            <?php endif; ?>
+            <form method="post" id="invoiceForm" data-confirm="<?= $editingInvoice ? '¿Guardar los cambios de la factura #' . e($id) . ' sin timbrarla?' : '¿Guardar esta factura y todos sus conceptos?' ?>" data-confirm-title="<?= $editingInvoice ? 'Confirmar cambios' : 'Confirmar factura' ?>" data-prefill-receiver="<?= e($invoiceInitialReceiverId) ?>"<?= isset($invoicePaymentPrefill['withdrawal_id']) ? ' data-reconciliation-amount="' . e($invoicePaymentPrefill['amount']) . '"' : '' ?>>
+                <input type="hidden" name="csrf_token" value="<?= e(csrf_token()) ?>">
+                <?php if ($editingInvoice): ?>
+                    <input type="hidden" name="action" value="invoice_update">
+                    <input type="hidden" name="invoice_id" value="<?= e($id) ?>">
+                    <input type="hidden" name="revision" value="<?= e($invoiceEdit['revision']) ?>">
+                    <input type="hidden" name="line_count" value="0">
+                    <script type="application/json" nonce="<?= e(csp_nonce()) ?>" id="invoiceEditData"><?= json_encode($invoiceEdit, JSON_HEX_TAG | JSON_INVALID_UTF8_SUBSTITUTE | JSON_THROW_ON_ERROR) ?></script>
+                <?php else: ?>
+                    <input type="hidden" name="action" value="invoice_create">
+                    <input type="hidden" name="stamp_submission" value="<?= e(bin2hex(random_bytes(16))) ?>">
+                <?php endif; ?>
                 <section class="panel invoice-form-panel">
-                    <div class="panel-heading"><div><p class="eyebrow">Datos fiscales</p><h2>Emisor y receptor</h2></div><a class="button" href="?invoice=list">Volver</a></div>
+                    <div class="panel-heading"><div><p class="eyebrow">Datos fiscales</p><h2>Emisor y receptor</h2></div><a class="button" href="<?= e($invoiceListReturn) ?>"><?= $editingInvoice ? 'Cancelar' : 'Volver' ?></a></div>
                     <div class="form-grid invoice-header-grid">
                         <label class="field"><span>Empresa emisora *</span><select name="company_id" id="invoiceCompany" required><option value="">Seleccionar…</option><?php foreach ($invoiceData['companies'] as $item): ?><option value="<?= e($item['id']) ?>" <?= (int) $item['id'] === $invoiceInitialCompanyId ? 'selected' : '' ?>><?= e($item['razon']) ?> · <?= e($item['rfc']) ?></option><?php endforeach; ?></select></label>
                         <label class="field"><span><?= $clientPortal ? 'Cartera' : 'Cliente *' ?></span><select name="client_id" id="invoiceClient" required><?php if ($clientPortal === null): ?><option value="">Seleccionar…</option><?php endif; ?><?php foreach ($invoiceData['clients'] as $item): ?><option value="<?= e($item['id']) ?>" <?= (int) $item['id'] === $invoiceInitialClientId ? 'selected' : '' ?>><?= e($item['nombre']) ?></option><?php endforeach; ?></select></label>
@@ -2152,14 +2198,22 @@ $passkeys = $securityModule ? passkey_repository()->publicCredentialsForUser(cur
                         <label class="field"><span>Tipo de comprobante *</span><select name="voucher_type" required><option value="I">Ingreso</option><option value="E">Egreso</option><option value="T">Traslado</option><option value="N">Nómina</option><option value="P">Pago</option></select></label>
                         <label class="field"><span>Estatus de pago *</span><select name="status_payment"><option value="Pagado">Pagado</option><option value="No Pagado">No pagado</option></select></label>
                         <label class="field"><span>Retención de IVA 4%</span><select name="retention" id="invoiceRetention"><option value="No">No</option><option value="Si">Sí</option></select></label>
-                        <?php if ($invoicePaymentPrefill): ?><input type="hidden" name="payment_id" value="<?= e($invoicePaymentPrefill['id']) ?>"><label class="field"><span>Pago asociado</span><input type="text" value="#<?= e($invoicePaymentPrefill['id']) ?> · <?= e(report_value($invoicePaymentPrefill['amount'], 'money')) ?>" readonly aria-readonly="true"></label><?php else: ?><label class="field"><span>Pago asociado</span><input type="number" name="payment_id" min="1" placeholder="ID opcional"></label><?php endif; ?>
+                        <?php if ($editingInvoice): ?>
+                            <label class="field"><span>Pago asociado</span><input type="text" value="<?= (int) $invoiceEdit['payment_id'] > 0 ? '#' . e($invoiceEdit['payment_id']) : 'Sin pago directo' ?>" readonly></label>
+                        <?php elseif ($invoicePaymentPrefill): ?><input type="hidden" name="payment_id" value="<?= e($invoicePaymentPrefill['id']) ?>"><label class="field"><span>Pago asociado</span><input type="text" value="#<?= e($invoicePaymentPrefill['id']) ?> · <?= e(report_value($invoicePaymentPrefill['amount'], 'money')) ?>" readonly aria-readonly="true"></label><?php else: ?><label class="field"><span>Pago asociado</span><input type="number" name="payment_id" min="1" placeholder="ID opcional"></label><?php endif; ?>
                     </div>
                     <?php if ($invoicePaymentPrefill): ?><div class="complement-payment-context" role="note"><span aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M5 4h14v16H5V4Zm3 4h8M8 12h8m-8 4h5"/></svg></span><div><strong>Movimiento #<?= e($invoicePaymentPrefill['id']) ?> precargado</strong><?php if (isset($invoicePaymentPrefill['withdrawal_id'])): ?><p>Receptor identificado por el retiro #<?= e($invoicePaymentPrefill['withdrawal_id']) ?>. <a class="button action" href="?movement=consiliador-manual&amp;day=<?= e($invoicePaymentPrefill['reconciliation_day']) ?>">Volver al Consiliador manual</a></p><?php else: ?><p><?= $clientPortal ? 'Selecciona una empresa emisora autorizada para tu usuario.' : 'Empresa y cliente se sugieren automáticamente, pero ambos permanecen editables.' ?></p><?php endif; ?></div></div><?php endif; ?>
                 </section>
                 <section class="panel invoice-concepts-panel">
                     <div class="panel-heading"><div><p class="eyebrow">Partidas</p><h2>Conceptos de factura</h2><p class="panel-copy">Aquí se muestra el resumen. La configuración de cada partida se realiza en una ventana independiente.</p></div><div class="panel-actions"><button type="button" class="button" id="importInvoiceCapture" aria-haspopup="dialog" aria-controls="invoiceImportModal" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m0 0 4-4m-4 4-4-4M5 19h14"/></svg><span>Importar captura</span></button><button type="button" class="button primary" id="addInvoiceConcept" aria-haspopup="dialog" aria-controls="invoiceConceptModal" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg><span>Agregar concepto</span></button></div></div>
                     <div class="table-wrap"><table class="invoice-lines"><thead><tr><th>Concepto / descripción</th><th>Cantidad</th><th>P/U con IVA</th><th>IVA</th><th>Total</th><th>Acciones</th></tr></thead><tbody id="invoiceLines"><tr class="invoice-empty"><td colspan="6" class="empty">Selecciona una empresa y agrega al menos un concepto.</td></tr></tbody></table></div>
-                    <div class="invoice-summary"><div><span>Subtotal</span><strong id="invoiceSubtotal">$0.00</strong></div><div><span>IVA trasladado</span><strong id="invoiceTax">$0.00</strong></div><div><span>Retención IVA 4%</span><strong id="invoiceRetainedTax">$0.00</strong></div><div><span>Total</span><strong id="invoiceTotal">$0.00</strong></div><button type="submit" class="button">Guardar factura</button><button type="submit" class="button primary" name="stamp_on_save" value="1">Timbrar</button></div>
+                    <div class="invoice-summary"><div><span>Subtotal</span><strong id="invoiceSubtotal">$0.00</strong></div><div><span>IVA trasladado</span><strong id="invoiceTax">$0.00</strong></div><div><span>Retención IVA 4%</span><strong id="invoiceRetainedTax">$0.00</strong></div><div><span>Total</span><strong id="invoiceTotal">$0.00</strong></div>
+                        <?php if ($editingInvoice): ?>
+                            <button type="submit" id="saveInvoiceChanges" class="button primary" disabled>Guardar cambios</button>
+                        <?php else: ?>
+                            <button type="submit" class="button">Guardar factura</button><button type="submit" class="button primary" name="stamp_on_save" value="1">Timbrar</button>
+                        <?php endif; ?>
+                    </div>
                 </section>
             </form>
                 <div class="glass-modal-backdrop invoice-concept-modal" id="invoiceConceptModal" hidden>
@@ -2326,6 +2380,9 @@ $passkeys = $securityModule ? passkey_repository()->publicCredentialsForUser(cur
                                     <a data-record-action data-action-label="Ver complementos asociados" data-action-icon="⌕" href="?invoice=complements&amp;id=<?= e($row['id']) ?>">Ver complementos asociados</a>
                                 <?php endif; ?>
                                 <?php if (!$invoiceStamped): ?>
+                                    <?php if ($clientPortal === null || $clientPortal->canIssue((int) $row['company_id'])): ?>
+                                        <a data-record-action data-action-icon="edit" href="?<?= e(http_build_query(['invoice' => 'edit', 'id' => $row['id']] + $invoiceEditFilters)) ?>">Editar factura</a>
+                                    <?php endif; ?>
                                     <?php if ($invoicePendingOnly && $row['sin_sello_sat'] && ($clientPortal === null || $clientPortal->canIssue((int) $row['company_id']))): ?>
                                         <form method="post">
                                             <input type="hidden" name="csrf_token" value="<?= e(csrf_token()) ?>">
@@ -3722,6 +3779,8 @@ $passkeys = $securityModule ? passkey_repository()->publicCredentialsForUser(cur
                 icon.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3h12v18l-3-2-3 2-3-2-3 2V3Zm3 5h6m-6 4h6"/></svg>';
             } else if (original.dataset.actionIcon === 'document') {
                 icon.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3h10l3 3v15H6V3Zm10 0v4h4M9 11h6m-6 4h6m-6 4h4"/></svg>';
+            } else if (original.dataset.actionIcon === 'edit') {
+                icon.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m4 16-1 5 5-1L21 7l-4-4L4 16Zm10-10 4 4"/></svg>';
             } else if (original.dataset.actionIcon === 'mail') {
                 icon.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h18v12H3V6Zm1 1 8 6 8-6"/></svg>';
             } else {
@@ -3745,7 +3804,7 @@ $passkeys = $securityModule ? passkey_repository()->publicCredentialsForUser(cur
         const height = recordContextMenu.offsetHeight;
         recordContextMenu.style.left = `${Math.max(8, Math.min(window.innerWidth - width - 8, x))}px`;
         recordContextMenu.style.top = `${Math.max(8, Math.min(window.innerHeight - height - 8, y))}px`;
-        recordContextMenu.querySelector('button')?.focus();
+        recordContextMenu.querySelector('button')?.focus({preventScroll: true});
     };
     document.querySelectorAll('[data-record-row]').forEach((row) => {
         row.addEventListener('contextmenu', (event) => {
@@ -3763,10 +3822,23 @@ $passkeys = $securityModule ? passkey_repository()->publicCredentialsForUser(cur
             && !event.target.closest('[data-record-menu-trigger]')) closeRecordMenu();
     });
     document.addEventListener('keydown', (event) => {
-        if (event.key === 'Escape' && !recordContextMenu.hidden) closeRecordMenu();
+        if (recordContextMenu.hidden) return;
+        if (event.key === 'Escape') {
+            const trigger = activeRecordRow?.querySelector('[data-record-menu-trigger]');
+            closeRecordMenu();
+            trigger?.focus({preventScroll: true});
+        }
+        if (['ArrowDown', 'ArrowUp'].includes(event.key) && recordContextMenu.contains(event.target)) {
+            event.preventDefault();
+            const items = Array.from(recordContextMenu.querySelectorAll('button:enabled'));
+            const index = items.indexOf(document.activeElement);
+            items[(index + (event.key === 'ArrowDown' ? 1 : -1) + items.length) % items.length]?.focus();
+        }
     });
     window.addEventListener('resize', closeRecordMenu);
-    document.addEventListener('scroll', closeRecordMenu, true);
+    document.addEventListener('scroll', (event) => {
+        if (!recordContextMenu.contains(event.target)) closeRecordMenu();
+    }, true);
 
     document.querySelectorAll('[data-proxy-action]').forEach((button) => {
         button.addEventListener('click', () => document.getElementById(button.dataset.proxyAction)?.click());
@@ -3987,6 +4059,8 @@ $passkeys = $securityModule ? passkey_repository()->publicCredentialsForUser(cur
     const invoiceConcept = document.getElementById('invoiceConcept');
     const invoiceLines = document.getElementById('invoiceLines');
     const invoiceForm = document.getElementById('invoiceForm');
+    const invoiceEdit = JSON.parse(document.getElementById('invoiceEditData')?.textContent || 'null');
+    const saveInvoiceChanges = document.getElementById('saveInvoiceChanges');
     const addInvoiceConcept = document.getElementById('addInvoiceConcept');
     const invoiceConceptModal = document.getElementById('invoiceConceptModal');
     const invoiceConceptClose = document.getElementById('invoiceConceptClose');
@@ -4217,6 +4291,11 @@ $passkeys = $securityModule ? passkey_repository()->publicCredentialsForUser(cur
 
     const recalculateInvoice = () => {
         if (!invoiceLines) return;
+        if (invoiceEdit) {
+            const count = invoiceLines.querySelectorAll('tr[data-invoice-line]').length;
+            invoiceForm.elements.line_count.value = String(count);
+            saveInvoiceChanges.disabled = !count || !invoiceReceiver.value || !!invoiceLines.querySelector('[data-missing-concept]');
+        }
         let subtotal = 0;
         let taxTotal = 0;
         let retainedTax = 0;
@@ -4235,7 +4314,7 @@ $passkeys = $securityModule ? passkey_repository()->publicCredentialsForUser(cur
         retainedTax = Math.round(retainedTax * 100) / 100;
         document.getElementById('invoiceSubtotal').textContent = invoiceMoney.format(subtotal);
         document.getElementById('invoiceTax').textContent = invoiceMoney.format(taxTotal);
-        document.getElementById('invoiceRetainedTax').textContent = invoiceMoney.format(-retainedTax);
+        document.getElementById('invoiceRetainedTax').textContent = invoiceMoney.format(retainedTax ? -retainedTax : 0);
         document.getElementById('invoiceTotal').textContent = invoiceMoney.format(subtotal + taxTotal - retainedTax);
     };
 
@@ -4320,9 +4399,18 @@ $passkeys = $securityModule ? passkey_repository()->publicCredentialsForUser(cur
     invoiceClient?.addEventListener('change', () => {
         updateInvoiceReceiverRegime();
         loadInvoiceCatalog('receivers', invoiceClient.value, invoiceReceiver);
+        if (invoiceEdit) recalculateInvoice();
     });
     invoiceReceiver?.addEventListener('change', updateInvoiceReceiverRegime);
+    if (invoiceEdit) invoiceReceiver.addEventListener('change', recalculateInvoice);
+    let selectedInvoiceCompany = invoiceCompany?.value;
     invoiceCompany?.addEventListener('change', () => {
+        if (invoiceEdit && invoiceLines.querySelector('[data-invoice-line]')
+            && !window.confirm('Cambiar la empresa emisora quitará las partidas actuales. ¿Continuar?')) {
+            invoiceCompany.value = selectedInvoiceCompany;
+            return;
+        }
+        selectedInvoiceCompany = invoiceCompany.value;
         if (invoiceConceptModal && !invoiceConceptModal.hidden) closeInvoiceConceptModal();
         if (invoiceImportModal && !invoiceImportModal.hidden) closeInvoiceImportModal();
         loadInvoiceCatalog('concepts', invoiceCompany.value, invoiceConcept);
@@ -4335,20 +4423,6 @@ $passkeys = $securityModule ? passkey_repository()->publicCredentialsForUser(cur
         }
         recalculateInvoice();
     });
-
-    if (invoiceForm && invoiceClient?.value) {
-        Promise.all([
-            loadInvoiceCatalog('receivers', invoiceClient.value, invoiceReceiver),
-            loadInvoiceCatalog('concepts', invoiceCompany.value, invoiceConcept),
-        ]).then(() => {
-            const receiverId = invoiceForm.dataset.prefillReceiver || '';
-            const receiverExists = Array.from(invoiceReceiver?.options || []).some((option) => option.value === receiverId);
-            if (receiverId && receiverExists) {
-                invoiceReceiver.value = receiverId;
-                invoiceReceiver.dispatchEvent(new Event('change', {bubbles: true}));
-            }
-        });
-    }
 
     const syncQuantityStep = (input) => {
         const decimals = Number(input.dataset.quantityDecimals);
@@ -4445,11 +4519,13 @@ $passkeys = $securityModule ? passkey_repository()->publicCredentialsForUser(cur
             invoiceConceptTitle.textContent = 'Agregar concepto';
             saveInvoiceConcept.textContent = 'Agregar al resumen';
         }
+        invoiceConcept.dispatchEvent(new Event('select:sync'));
+        invoiceConceptTax.dispatchEvent(new Event('select:sync'));
         updateInvoiceConceptPreview();
         invoiceConceptModal.hidden = false;
         window.requestAnimationFrame(() => {
             invoiceConceptModal.classList.add('is-visible');
-            invoiceConcept.focus();
+            (invoiceConcept.closest('.search-select')?.querySelector('button') || invoiceConcept).focus();
         });
     };
 
@@ -4463,6 +4539,7 @@ $passkeys = $securityModule ? passkey_repository()->publicCredentialsForUser(cur
 
     const renderInvoiceLine = (row, option, values) => {
         row.replaceChildren();
+        delete row.dataset.missingConcept;
         row.dataset.invoiceLine = 'true';
         const conceptCell = document.createElement('td');
         const conceptName = document.createElement('strong');
@@ -4509,8 +4586,49 @@ $passkeys = $securityModule ? passkey_repository()->publicCredentialsForUser(cur
         });
         actionCell.append(edit, remove);
         row.append(conceptCell, quantityCell, priceCell, taxCell, totalCell, actionCell);
-        recalculateInvoice();
+        for (const [index, label] of ['Cantidad', 'P/U con IVA', 'IVA', 'Total'].entries()) {
+            row.cells[index + 1].dataset.label = label;
+        }
     };
+
+    if (invoiceForm && (invoiceClient?.value || invoiceEdit)) {
+        if (invoiceEdit) {
+            for (const name of ['method_id', 'form_id', 'use_id', 'currency_id', 'voucher_type', 'status_payment', 'retention']) {
+                const value = invoiceEdit[name];
+                if (value != null && value !== '') invoiceForm.elements[name].value = String(value);
+            }
+            invoiceClient.disabled = invoiceCompany.disabled = true;
+            invoiceLines.querySelector('.empty').textContent = 'Cargando partidas…';
+        }
+        Promise.all([
+            loadInvoiceCatalog('receivers', invoiceClient.value, invoiceReceiver),
+            loadInvoiceCatalog('concepts', invoiceCompany.value, invoiceConcept),
+        ]).then(() => {
+            const receiverId = invoiceForm.dataset.prefillReceiver || '';
+            if (receiverId && Array.from(invoiceReceiver.options).some((option) => option.value === receiverId)) {
+                invoiceReceiver.value = receiverId;
+                invoiceReceiver.dispatchEvent(new Event('change', {bubbles: true}));
+            }
+            if (!invoiceEdit) return;
+            invoiceClient.disabled = invoiceCompany.disabled = false;
+            const options = new Map(Array.from(invoiceConcept.options, (option) => [option.value, option]));
+            if (invoiceEdit.lines.length) invoiceLines.replaceChildren();
+            else invoiceLines.querySelector('.empty').textContent = 'Agrega al menos un concepto.';
+            for (const line of invoiceEdit.lines) {
+                const option = options.get(String(line.concept_id));
+                const row = document.createElement('tr');
+                const quantity = Number(line.quantity);
+                const price = line.gross != null && quantity > 0 ? Number(line.gross) / quantity : Number(line.price);
+                renderInvoiceLine(row, option || {value: '', dataset: {code: 'Fuera de catálogo', unit: 'Elige otro concepto'}}, {
+                    description: line.description ?? option?.dataset.description ?? '',
+                    quantity: String(quantity), price: String(price), tax: String(line.tax ?? 16),
+                });
+                if (!option) row.dataset.missingConcept = 'true';
+                invoiceLines.appendChild(row);
+            }
+            recalculateInvoice();
+        });
+    }
 
     const setInvoiceImportStatus = (message = '', type = '') => {
         if (!invoiceImportStatus) return;
@@ -4754,7 +4872,7 @@ $passkeys = $securityModule ? passkey_repository()->publicCredentialsForUser(cur
         renderInvoiceLine(row, option, {
             description,
             quantity: invoiceConceptQuantity.value,
-            price: unitPrice.toFixed(6),
+            price: invoiceEdit ? String(unitPrice) : unitPrice.toFixed(6),
             tax: invoiceConceptTax.value,
         });
         if (!editingInvoiceLine) invoiceLines.appendChild(row);
@@ -5994,20 +6112,11 @@ $passkeys = $securityModule ? passkey_repository()->publicCredentialsForUser(cur
         const totals = document.createElement('div');
         totals.className = 'commission-preview-totals';
         const rows = Array.from(form.querySelectorAll('tr[data-invoice-line]'));
-        let subtotal = 0;
-        let taxTotal = 0;
-        let total = 0;
-        rows.forEach((row) => {
-            const quantity = Number(row.querySelector('[name="quantity[]"]').value) || 0;
-            const unitPrice = Number(row.querySelector('[name="unit_price[]"]').value) || 0;
-            const taxRate = Number(row.querySelector('[name="tax_rate[]"]').value) || 0;
-            const gross = quantity * unitPrice;
-            const net = taxRate > 0 ? gross / (1 + taxRate / 100) : gross;
-            subtotal += net;
-            taxTotal += gross - net;
-            total += gross;
-        });
-        [['Conceptos', rows.length], ['Subtotal', invoiceMoney.format(subtotal)], ['IVA', invoiceMoney.format(taxTotal)], ['Total', invoiceMoney.format(total)]].forEach(([label, value]) => {
+        const amounts = [['Conceptos', rows.length], ['Subtotal', document.getElementById('invoiceSubtotal').textContent],
+            ['IVA', document.getElementById('invoiceTax').textContent]];
+        if (invoiceRetention.value === 'Si') amounts.push(['Retención', document.getElementById('invoiceRetainedTax').textContent]);
+        amounts.push(['Total', document.getElementById('invoiceTotal').textContent]);
+        amounts.forEach(([label, value]) => {
             const item = document.createElement('div');
             const small = document.createElement('span');
             const strong = document.createElement('strong');
@@ -6255,7 +6364,7 @@ $passkeys = $securityModule ? passkey_repository()->publicCredentialsForUser(cur
 <script src="assets/global-search.js"></script>
 <script src="<?= e(versioned_asset('assets/chat.js')) ?>"></script>
 <script src="assets/company-directory.js"></script>
-<script src="assets/searchable-select.js"></script>
+<script src="<?= e(versioned_asset('assets/searchable-select.js')) ?>"></script>
 <?php if ($invoiceView === 'desahogo'): ?><script src="<?= e(versioned_asset('assets/invoice-distribution.js')) ?>"></script><?php endif; ?>
 <script src="<?= e(versioned_asset('assets/manual-email.js')) ?>"></script>
 <?php if ($movementKey === 'notificador'): ?><script src="assets/payment-notifier.js"></script><?php endif; ?>

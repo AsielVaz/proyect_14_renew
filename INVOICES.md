@@ -25,6 +25,14 @@ El backend vuelve a validar todas las relaciones, cantidades e IVA. En facturaci
 
 Antes de enviar, un modal muestra el número de conceptos, subtotal, IVA, total y desglose de cada partida.
 
+## Editar una factura sin UUID
+
+En **Facturación → Facturas**, haz clic derecho sobre la fila o usa el botón de tres puntos y elige **Editar factura**. El formulario carga los datos fiscales y las partidas actuales. Si una partida ya no pertenece al catálogo de la emisora, selecciona un concepto vigente o quita esa partida. Cambiar de emisora solicita confirmación antes de retirar las partidas.
+
+**Guardar cambios** muestra el resumen para confirmar. Se actualiza la factura original y se conservan el ID, serie, folio, usuario creador y vínculos con la captura y el pago. La factura queda pendiente de timbrado. **Cancelar** vuelve al listado con los filtros de origen.
+
+La edición requiere una factura sin UUID tanto al abrir como al guardar. En el portal de clientes se comprueban la cartera y las emisoras autorizadas. Si otro proceso modifica la factura durante la edición, el servidor rechaza el guardado y se debe abrir la versión actual. La prueba `php tests/invoice_edit.php` usa tablas temporales y comprueba también la reversión de cambios al fallar una partida.
+
 ## Desahogo facturas
 
 **Facturación → Desahogo facturas** (`?invoice=desahogo`) está disponible para operadores internos. Permite elegir una emisora autorizada y una razón social de la cartera 13 con RFC diferente. La vista previa distribuye el monto en facturas de $40,000 a $400,000 MXN con IVA incluido, hasta 10,000 por lote. Se puede recalcular antes de confirmar.
@@ -37,7 +45,7 @@ El proceso externo `dameFacturaSinCuadrarEsp()` reconoce las facturas por `nombr
 
 El alta conserva el estado `Pendiente` y no emite automáticamente. Desde el listado, el botón **Timbrar** solicita confirmación explícita y envía la factura al servicio fiscal. El servidor vuelve a comprobar que la factura exista y no tenga UUID antes de llamar al servicio.
 
-Cada fila ofrece un menú contextual con clic derecho y un botón visible de acciones. Para pendientes contiene timbrado, PDF previo, PRE XML y eliminación; para timbradas contiene PDF, XML y reenvío por correo. Todas las escrituras usan sesión, CSRF y confirmación.
+Cada fila ofrece un menú contextual con clic derecho y un botón visible de acciones. Para pendientes contiene edición, timbrado, PDF previo, PRE XML y eliminación. Para timbradas contiene PDF, XML y reenvío por correo. Todas las escrituras usan sesión, CSRF y confirmación.
 
 Las facturas PPD incluyen la acción **Hacer complemento de pago**. La acción abre el alta de complementos con empresa, cliente y clave corta precargados y bloqueados, y relaciona la factura con su saldo pendiente vigente.
 

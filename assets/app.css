@@ -1260,6 +1260,119 @@ main:has(> .invoice-concept-modal:not([hidden])) {
     white-space: normal;
 }
 
+.invoice-lines tr[data-missing-concept] .invoice-line-title {
+    color: var(--color-danger);
+}
+
+#invoiceForm .invoice-header-grid {
+    align-items: start;
+}
+
+#invoiceForm .invoice-summary {
+    flex-wrap: wrap;
+}
+
+#invoiceForm .invoice-summary > div:nth-child(4) strong,
+#recordContextMenu .record-context-item:not(.is-danger):is(:hover, :focus) {
+    color: var(--color-label);
+}
+
+#recordContextMenu {
+    max-height: calc(100dvh - 16px);
+    overflow-y: auto;
+}
+
+@media (max-width: 1200px) {
+    #invoiceForm .invoice-lines :is(th, td) {
+        padding: 10px 8px;
+        overflow-wrap: anywhere;
+    }
+
+    #invoiceForm .invoice-lines :is(th, td):first-child { width: 32%; }
+    #invoiceForm .invoice-lines :is(th, td):last-child { width: 94px; }
+}
+
+@media (max-width: 760px) {
+    .invoice-concepts-panel > .panel-heading {
+        flex-direction: column;
+        align-items: stretch;
+    }
+
+    #invoiceForm .invoice-concepts-panel .panel-actions {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+    }
+
+    #invoiceForm .invoice-summary {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 14px;
+        padding: 18px;
+    }
+
+    #invoiceForm .invoice-summary > div { text-align: left; }
+    #saveInvoiceChanges { grid-column: 1 / -1; }
+
+    #invoiceForm .invoice-lines thead, .invoice-table thead {
+        position: absolute;
+        clip-path: inset(50%);
+        width: 1px;
+        height: 1px;
+        overflow: hidden;
+    }
+    #invoiceForm .invoice-lines, .invoice-table.movement-table,
+    #invoiceForm .invoice-lines tbody, .invoice-table tbody {
+        display: block;
+        min-width: 0;
+    }
+    #invoiceForm .invoice-lines tr, .invoice-table tr[data-record-row] {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        padding: 16px 18px;
+        gap: 10px;
+        border-bottom: 1px solid var(--color-border);
+    }
+    #invoiceForm .invoice-lines tbody tr[data-invoice-line] td,
+    .invoice-table.movement-table tbody tr[data-record-row] td {
+        width: auto;
+        padding: 0;
+        border-bottom: 0;
+        overflow-wrap: anywhere;
+        font-size: 14px;
+    }
+    #invoiceForm .invoice-lines td:is(:first-child, :last-child) { grid-column: 1 / -1; }
+    #invoiceForm .invoice-lines [data-label]::before {
+        content: attr(data-label);
+        display: block;
+        color: var(--color-text-secondary);
+        font-size: 12px;
+    }
+    #invoiceForm .invoice-line-description { font-size: 14px; }
+    #invoiceForm .invoice-line-actions .button { min-height: 38px; flex: 1; font-size: 13px; }
+    .invoice-table tr[data-record-row] td:first-child { grid-area: 1 / 1; }
+    .invoice-table tr[data-record-row] td:last-child {
+        grid-area: 1 / 2;
+        display: flex;
+        align-items: center;
+        justify-content: flex-end;
+        gap: 6px;
+    }
+    .invoice-table .record-action-controls { margin: 0; }
+    .invoice-table .record-menu-trigger { width: 40px; height: 40px; }
+    .invoice-table tr[data-record-row] td:nth-child(2)::before { content: "Emisor"; }
+    .invoice-table tr[data-record-row] td:nth-child(3)::before { content: "Receptor"; }
+    .invoice-table tr[data-record-row] td:nth-child(4)::before { content: "Pago"; }
+    .invoice-table tr[data-record-row] td:nth-child(5)::before { content: "Saldo pendiente"; }
+    .invoice-table tr[data-record-row] td:nth-child(6)::before { content: "Total"; }
+    .invoice-table tr[data-record-row] td:nth-child(7)::before { content: "Fecha"; }
+    .invoice-table tr[data-record-row] td::before {
+        display: block;
+        color: var(--color-text-secondary);
+        font-size: 12px;
+    }
+    .invoice-table tr[data-record-row] td:nth-child(7) { grid-column: 1 / -1; }
+}
+
 .distribution-invoice-table {
     min-width: 880px;
 }
