@@ -5,6 +5,7 @@ declare(strict_types=1);
 use App\MovementNotificationService;
 use App\ShortKeyLiveDocumentService;
 use App\StpCepNotificationService;
+use App\StpDepositService;
 
 function handle_cron_endpoint(string $endpoint): never
 {
@@ -12,14 +13,15 @@ function handle_cron_endpoint(string $endpoint): never
     header('Cache-Control: no-store, no-cache, must-revalidate, max-age=0');
     header('X-Robots-Tag: noindex, nofollow, noarchive');
 
-    if (!in_array($endpoint, ['notificar-movimientos', 'actualizar-documentos-vivos', 'notificar-cep-stp'], true)) {
+    if (!in_array($endpoint, ['notificar-movimientos', 'actualizar-documentos-vivos', 'notificar-cep-stp', 'ingresar-depositos-stp'], true)) {
         http_response_code(404);
         echo json_encode(['ok' => false, 'message' => 'Cron no disponible.'], JSON_UNESCAPED_UNICODE);
         exit;
     }
-    if (($_SERVER['REQUEST_METHOD'] ?? 'GET') !== 'GET') {
+    $methods = $endpoint === 'ingresar-depositos-stp' ? ['GET', 'POST'] : ['GET'];
+    if (!in_array($_SERVER['REQUEST_METHOD'] ?? 'GET', $methods, true)) {
         http_response_code(405);
-        header('Allow: GET');
+        header('Allow: ' . implode(', ', $methods));
         echo json_encode(['ok' => false, 'message' => 'Método no permitido.'], JSON_UNESCAPED_UNICODE);
         exit;
     }
@@ -27,15 +29,19 @@ function handle_cron_endpoint(string $endpoint): never
     $tokenVariable = match ($endpoint) {
         'actualizar-documentos-vivos' => 'SHORT_KEY_LIVE_DOCUMENTS_CRON_TOKEN',
         'notificar-cep-stp' => 'STP_CEP_CRON_TOKEN',
+        'ingresar-depositos-stp' => 'STP_DEPOSITS_API_KEY',
         default => 'MOVEMENT_NOTIFICATION_CRON_TOKEN',
     };
     $configuredToken = trim(env_value(
         $tokenVariable,
         $endpoint === 'actualizar-documentos-vivos' ? env_value('MOVEMENT_NOTIFICATION_CRON_TOKEN', '') : ''
     ));
-    $providedToken = trim((string) ($endpoint === 'notificar-cep-stp'
-        ? ($_SERVER['HTTP_X_CRON_TOKEN'] ?? '')
-        : ($_GET['token'] ?? '')));
+    $providedToken = match ($endpoint) {
+        'notificar-cep-stp' => $_SERVER['HTTP_X_CRON_TOKEN'] ?? '',
+        'ingresar-depositos-stp' => $_SERVER['HTTP_X_API_KEY'] ?? $_GET['key'] ?? '',
+        default => $_GET['token'] ?? '',
+    };
+    $providedToken = is_string($providedToken) ? trim($providedToken) : '';
     if ($configuredToken === '' || strlen($configuredToken) < 32 || str_starts_with($configuredToken, 'replace_with_')) {
         http_response_code(503);
         echo json_encode(['ok' => false, 'message' => 'El cron no está configurado.'], JSON_UNESCAPED_UNICODE);
@@ -59,6 +65,7 @@ function handle_cron_endpoint(string $endpoint): never
         $result = match ($endpoint) {
             'actualizar-documentos-vivos' => (new ShortKeyLiveDocumentService(db()))->run(),
             'notificar-cep-stp' => (new StpCepNotificationService(db(), pdf_document_service()))->run(),
+            'ingresar-depositos-stp' => (new StpDepositService(db()))->run(),
             default => (new MovementNotificationService(db()))->run(new DateTimeImmutable('now')),
         };
         if (!$result['ok']) {

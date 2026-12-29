@@ -10,8 +10,7 @@ DirectoryIndex index.php
     RewriteRule ^(?:config|src|views|vendor|tests)(?:/|$) - [F,L,NC]
 </IfModule>
 
-# Los puntos de entrada PHP son index.php y wiki/index.php. Las clases, vistas y
-# configuración continúan disponibles para includes internos, no por HTTP.
-<FilesMatch "^(?!index\.php$).*\.php$">
+# Entradas PHP públicas de la aplicación y del cron de depósitos STP.
+<FilesMatch "^(?!(?:index|script)\.php$).*\.php$">
     Require all denied
 </FilesMatch>

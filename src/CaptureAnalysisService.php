@@ -201,155 +201,172 @@ final class CaptureAnalysisService
             if ($invoicePreview['blocking_reason'] !== '') {
                 throw new RuntimeException($invoicePreview['blocking_reason']);
             }
-            $newMovements = $analysis['movements'];
-
-            $now = new \DateTimeImmutable();
-            $captureInsert = $this->pdo->prepare('INSERT INTO captura
-                (razon, nombre_corto, captura, fecha, hora)
-                VALUES (:company, :account, :capture, :date, :time)');
-            $captureInsert->execute([
-                'company' => (string) $companyId,
-                'account' => (string) $accountId,
-                'capture' => $html,
-                'date' => $now->format('Y-m-d'),
-                'time' => $now->format('H:i:s'),
-            ]);
-            $captureId = (int) $this->pdo->lastInsertId();
-
-            $statementInsert = $this->pdo->prepare("INSERT INTO captura_edo_cta
-                (id_captura, fecha_operacion, hora_operacion, fecha, referencia, descripcion,
-                 deposito, retiro, saldo, descrip_det, referencia_interb, tipo_movimiento,
-                 fecha_sistema, asignado, cliente_asignado, facturado, cuenta)
-                VALUES
-                (:capture, :operation_date, :operation_time, :date, :reference, :description,
-                 :deposit, :withdrawal, :balance, :detail, :interbank_reference, :movement_type,
-                 :system_date, :assigned, :assigned_client, NULL, :account)");
-            $paymentInsert = $this->pdo->prepare("INSERT INTO pagos
-                (nombre, monto, factura, empresa, status, fecha_operacion, hora_operacion,
-                 fecha_captura, tipo_movimiento, saldo_acreditable, banco, saldo,
-                 usuario_registra, id_factura, fecha_banco, detalle, nombre_corto,
-                 tipo_captura, descripcion, descripcion_detallada, id_captura,
-                 id_captura_edo_cta, usuario_asigna_fac)
-                VALUES
-                (NULL, :amount, 'Sin Facturar', :company, 'sin asignar', :operation_date, :operation_time,
-                 :captured_at, :movement_type, 0, :bank, 0,
-                 :operator, 0, :bank_date, :detail, :short_name,
-                 'Captura bancaria', :description, :detailed_description, :capture,
-                 :statement, 9999)");
-            $statementAssigned = $this->pdo->prepare("UPDATE captura_edo_cta
-                SET asignado = 'si', cliente_asignado = :client WHERE id = :id");
-            $logInsert = $this->pdo->prepare("INSERT INTO bitacora
-                (usuario_registra, hora_registra, fecha_registra, accion, monto, empresa, cliente)
-                VALUES (:operator, :time, :date, 'Captura', :amount, :company, :client)");
-
-            $assigned = 0;
-            $unassigned = 0;
-            $commissions = 0;
-            $commissionTotal = 0.0;
-            $paymentIds = [];
-            $automaticInvoiceIds = [];
-            foreach ($newMovements as $movement) {
-                $match = (array) ($movement['short_key'] ?? []);
-                $clientId = !empty($match['associated']) ? (int) ($match['client_id'] ?? 0) : 0;
-                $description = trim((string) ($movement['description'] ?? ''));
-                $detail = trim((string) ($movement['detail'] ?? ''));
-                $reference = trim((string) ($movement['reference'] ?? ''));
-                $combinedDetail = trim(implode(' ', array_filter([$description, $detail, $reference])));
-
-                $statementInsert->execute([
-                    'capture' => $captureId,
-                    'operation_date' => $movement['date'],
-                    'operation_time' => $movement['time'] ?: null,
-                    'date' => $movement['date'],
-                    'reference' => $reference,
-                    'description' => $description,
-                    'deposit' => $movement['deposit'],
-                    'withdrawal' => $movement['withdrawal'],
-                    'balance' => $movement['balance'],
-                    'detail' => $detail,
-                    'interbank_reference' => $movement['interbank_reference'] ?? $reference,
-                    'movement_type' => $movement['type'],
-                    'system_date' => $now->format('Y-m-d'),
-                    'assigned' => $clientId > 0 ? 'si' : 'no',
-                    'assigned_client' => $clientId > 0 ? (string) $clientId : null,
-                    'account' => $accountId,
-                ]);
-                $statementId = (int) $this->pdo->lastInsertId();
-
-                $paymentInsert->execute([
-                    'amount' => $movement['amount'],
-                    'company' => (string) $companyId,
-                    'operation_date' => $movement['date'],
-                    'operation_time' => $movement['time'] ?: null,
-                    'captured_at' => $now->format('Y-m-d'),
-                    'movement_type' => $movement['type'],
-                    'bank' => (string) $analysis['account']['banco'],
-                    'operator' => $operatorId,
-                    'bank_date' => $movement['date'],
-                    'detail' => $combinedDetail,
-                    'short_name' => (string) $analysis['account']['nombre_corto'],
-                    'description' => $description,
-                    'detailed_description' => $detail,
-                    'capture' => $captureId,
-                    'statement' => $statementId,
-                ]);
-                $paymentId = (int) $this->pdo->lastInsertId();
-                $paymentIds[] = $paymentId;
-
-                if ($clientId > 0) {
-                    $assignment = $this->movements->assignWithinTransaction($paymentId, $clientId, $operatorId);
-                    $statementAssigned->execute(['client' => $clientId, 'id' => $statementId]);
-                    $assigned++;
-                    $commissions += (int) $assignment['commissions'];
-                    $commissionTotal += (float) $assignment['commissionTotal'];
-
-                    $automaticInvoiceId = $this->automaticInvoices->createForCapturedMovement(
-                        $paymentId,
-                        $captureId,
-                        $companyId,
-                        (int) ($match['key_id'] ?? 0),
-                        (float) $movement['amount'],
-                        (string) $movement['type'],
-                        $operatorId,
-                    );
-                    if ($automaticInvoiceId !== null) {
-                        $automaticInvoiceIds[] = $automaticInvoiceId;
-                    }
-                } else {
-                    $unassigned++;
-                }
-
-                $logInsert->execute([
-                    'operator' => $operatorId,
-                    'time' => $now->format('H:i:s'),
-                    'date' => $now->format('Y-m-d'),
-                    'amount' => $movement['amount'],
-                    'company' => $companyId,
-                    'client' => $clientId > 0 ? $clientId : null,
-                ]);
-            }
-
-            if (count($automaticInvoiceIds) !== $invoicePreview['total']) {
+            $result = $this->saveBankCaptureWithinTransaction(
+                $companyId, $accountId, $html, $analysis['account'], $analysis['movements'], $operatorId
+            );
+            if ($result['automaticInvoices'] !== $invoicePreview['total']) {
                 throw new RuntimeException('Cambió el número de facturas automáticas. Vuelve a analizar la captura.');
             }
             $this->pdo->commit();
-            return [
-                'captureId' => $captureId,
-                'loaded' => count($newMovements),
-                'assigned' => $assigned,
-                'unassigned' => $unassigned,
-                'commissions' => $commissions,
-                'commissionTotal' => round($commissionTotal, 6),
-                'paymentIds' => $paymentIds,
-                'automaticInvoices' => count($automaticInvoiceIds),
-                'automaticInvoiceIds' => $automaticInvoiceIds,
-            ];
+            return $result;
         } catch (Throwable $exception) {
             if ($this->pdo->inTransaction()) {
                 $this->pdo->rollBack();
             }
             throw $exception;
         }
+    }
+
+    /** La carga bancaria y STP comparten los registros, las comisiones y la facturación. */
+    public function saveBankCaptureWithinTransaction(
+        int $companyId,
+        int $accountId,
+        string $source,
+        array $account,
+        array $movements,
+        int $operatorId,
+    ): array {
+        if (!$this->pdo->inTransaction()) {
+            throw new RuntimeException('La captura bancaria requiere una transacción activa.');
+        }
+
+        $now = new \DateTimeImmutable();
+        $captureInsert = $this->pdo->prepare('INSERT INTO captura
+            (razon, nombre_corto, captura, fecha, hora)
+            VALUES (:company, :account, :capture, :date, :time)');
+        $captureInsert->execute([
+            'company' => (string) $companyId,
+            'account' => (string) $accountId,
+            'capture' => $source,
+            'date' => $now->format('Y-m-d'),
+            'time' => $now->format('H:i:s'),
+        ]);
+        $captureId = (int) $this->pdo->lastInsertId();
+
+        $statementInsert = $this->pdo->prepare("INSERT INTO captura_edo_cta
+            (id_captura, fecha_operacion, hora_operacion, fecha, referencia, descripcion,
+             deposito, retiro, saldo, descrip_det, referencia_interb, tipo_movimiento,
+             fecha_sistema, asignado, cliente_asignado, facturado, cuenta)
+            VALUES
+            (:capture, :operation_date, :operation_time, :date, :reference, :description,
+             :deposit, :withdrawal, :balance, :detail, :interbank_reference, :movement_type,
+             :system_date, :assigned, :assigned_client, NULL, :account)");
+        $paymentInsert = $this->pdo->prepare("INSERT INTO pagos
+            (nombre, monto, factura, empresa, status, fecha_operacion, hora_operacion,
+             fecha_captura, tipo_movimiento, saldo_acreditable, banco, saldo,
+             usuario_registra, id_factura, fecha_banco, detalle, nombre_corto,
+             tipo_captura, descripcion, descripcion_detallada, id_captura,
+             id_captura_edo_cta, usuario_asigna_fac)
+            VALUES
+            (NULL, :amount, 'Sin Facturar', :company, 'sin asignar', :operation_date, :operation_time,
+             :captured_at, :movement_type, 0, :bank, 0,
+             :operator, 0, :bank_date, :detail, :short_name,
+             'Captura bancaria', :description, :detailed_description, :capture,
+             :statement, 9999)");
+        $statementAssigned = $this->pdo->prepare("UPDATE captura_edo_cta
+            SET asignado = 'si', cliente_asignado = :client WHERE id = :id");
+        $logInsert = $this->pdo->prepare("INSERT INTO bitacora
+            (usuario_registra, hora_registra, fecha_registra, accion, monto, empresa, cliente)
+            VALUES (:operator, :time, :date, 'Captura', :amount, :company, :client)");
+
+        $assigned = 0;
+        $unassigned = 0;
+        $commissions = 0;
+        $commissionTotal = 0.0;
+        $paymentIds = [];
+        $automaticInvoiceIds = [];
+        foreach ($movements as $movement) {
+            $match = (array) ($movement['short_key'] ?? []);
+            $clientId = !empty($match['associated']) ? (int) ($match['client_id'] ?? 0) : 0;
+            $description = trim((string) ($movement['description'] ?? ''));
+            $detail = trim((string) ($movement['detail'] ?? ''));
+            $reference = trim((string) ($movement['reference'] ?? ''));
+            $combinedDetail = trim(implode(' ', array_filter([$description, $detail, $reference])));
+
+            $statementInsert->execute([
+                'capture' => $captureId,
+                'operation_date' => $movement['date'],
+                'operation_time' => $movement['time'] ?: null,
+                'date' => $movement['date'],
+                'reference' => $reference,
+                'description' => $description,
+                'deposit' => $movement['deposit'],
+                'withdrawal' => $movement['withdrawal'],
+                'balance' => $movement['balance'],
+                'detail' => $detail,
+                'interbank_reference' => $movement['interbank_reference'] ?? $reference,
+                'movement_type' => $movement['type'],
+                'system_date' => $now->format('Y-m-d'),
+                'assigned' => $clientId > 0 ? 'si' : 'no',
+                'assigned_client' => $clientId > 0 ? (string) $clientId : null,
+                'account' => $accountId,
+            ]);
+            $statementId = (int) $this->pdo->lastInsertId();
+
+            $paymentInsert->execute([
+                'amount' => $movement['amount'],
+                'company' => (string) $companyId,
+                'operation_date' => $movement['date'],
+                'operation_time' => $movement['time'] ?: null,
+                'captured_at' => $now->format('Y-m-d'),
+                'movement_type' => $movement['type'],
+                'bank' => (string) $account['banco'],
+                'operator' => $operatorId,
+                'bank_date' => $movement['date'],
+                'detail' => $combinedDetail,
+                'short_name' => (string) $account['nombre_corto'],
+                'description' => $description,
+                'detailed_description' => $detail,
+                'capture' => $captureId,
+                'statement' => $statementId,
+            ]);
+            $paymentId = (int) $this->pdo->lastInsertId();
+            $paymentIds[] = $paymentId;
+
+            if ($clientId > 0) {
+                $assignment = $this->movements->assignWithinTransaction($paymentId, $clientId, $operatorId);
+                $statementAssigned->execute(['client' => $clientId, 'id' => $statementId]);
+                $assigned++;
+                $commissions += (int) $assignment['commissions'];
+                $commissionTotal += (float) $assignment['commissionTotal'];
+
+                $automaticInvoiceId = $this->automaticInvoices->createForCapturedMovement(
+                    $paymentId,
+                    $captureId,
+                    $companyId,
+                    (int) ($match['key_id'] ?? 0),
+                    (float) $movement['amount'],
+                    (string) $movement['type'],
+                    $operatorId,
+                );
+                if ($automaticInvoiceId !== null) {
+                    $automaticInvoiceIds[] = $automaticInvoiceId;
+                }
+            } else {
+                $unassigned++;
+            }
+
+            $logInsert->execute([
+                'operator' => $operatorId,
+                'time' => $now->format('H:i:s'),
+                'date' => $now->format('Y-m-d'),
+                'amount' => $movement['amount'],
+                'company' => $companyId,
+                'client' => $clientId > 0 ? $clientId : null,
+            ]);
+        }
+
+        return [
+            'captureId' => $captureId,
+            'loaded' => count($movements),
+            'assigned' => $assigned,
+            'unassigned' => $unassigned,
+            'commissions' => $commissions,
+            'commissionTotal' => round($commissionTotal, 6),
+            'paymentIds' => $paymentIds,
+            'automaticInvoices' => count($automaticInvoiceIds),
+            'automaticInvoiceIds' => $automaticInvoiceIds,
+        ];
     }
 
     public function manualCatalog(int $operatorId): array

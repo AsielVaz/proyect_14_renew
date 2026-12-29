@@ -8,7 +8,7 @@ Con Laragon, abrir `http://localhost/proyec_14/proyect_14/`. Esta ruta está cen
 
 La configuración local y las credenciales están en `.env`. `config/database.php` no contiene secretos y exige las variables `DB_HOST`, `DB_PORT`, `DB_DATABASE`, `DB_USERNAME` y `DB_PASSWORD`. El archivo `.env` está bloqueado por Apache y excluido de Git; `.env.example` sirve como plantilla sin credenciales reales.
 
-La aplicación debe publicarse con Apache (incluyendo `.htaccess`) o con reglas equivalentes en Nginx/IIS que expongan únicamente `index.php`, `assets/` y la entrada autenticada `wiki/index.php`. No se debe exponer esta carpeta con el servidor integrado de PHP sin un router que bloquee `.env`, `src/`, `config/` y los archivos de documentación.
+La aplicación debe publicarse con Apache (incluyendo `.htaccess`) o con reglas equivalentes en Nginx/IIS que expongan únicamente `index.php`, el cron STP `script.php`, `assets/` y la entrada autenticada `wiki/index.php`. No se debe exponer esta carpeta con el servidor integrado de PHP sin un router que bloquee `.env`, `src/`, `config/` y los archivos de documentación.
 
 La guía de usuarios se abre escribiendo `/wiki/` al final de la dirección base de Sistema 14. Usa la sesión del sistema y presenta los temas según el perfil autenticado.
 
@@ -58,5 +58,7 @@ El flujo, los catálogos y las reglas de persistencia del módulo de facturació
 El flujo de complementos de recepción de pagos y sus validaciones está documentado en `PAYMENT_COMPLEMENTS.md`.
 
 El panel de empresas, cuentas, capturas y movimientos está documentado en `COMPANIES.md`.
+
+Consulta la [configuración del cron de depósitos STP](COMPANIES.md#cron-de-depósitos-stp) para ingresar los depósitos de AC_UMBRELLA y REDTRADE por HTTP.
 
 La configuración, compatibilidad y pruebas de las llaves de acceso están documentadas en `WEBAUTHN.md`.

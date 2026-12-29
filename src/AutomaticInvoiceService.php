@@ -27,7 +27,7 @@ final class AutomaticInvoiceService
         if ($keyIds !== []) {
             sort($keyIds, SORT_NUMERIC);
             $placeholders = implode(',', array_fill(0, count($keyIds), '?'));
-            $query = $this->pdo->prepare("SELECT id, id_cliente, facturacion_automatica FROM claves_cortas
+            $query = $this->pdo->prepare("SELECT id, id_cliente, clave_corta, facturacion_automatica FROM claves_cortas
                 WHERE id IN ({$placeholders}) ORDER BY id" . ($lockKeys ? ' FOR UPDATE' : ''));
             $query->execute($keyIds);
             $keys = array_column($query->fetchAll(PDO::FETCH_ASSOC), null, 'id');
@@ -39,6 +39,9 @@ final class AutomaticInvoiceService
             $match = $deposit['short_key'];
             $keyId = (int) $match['key_id'];
             $key = $keys[$keyId] ?? null;
+            if ($lockKeys && isset($match['key']) && (!$key || $key['clave_corta'] !== $match['key'])) {
+                throw new RuntimeException('Cambió la clave corta. Vuelve a analizar la captura.');
+            }
             if (!$key || !$this->enabled($key['facturacion_automatica'])) continue;
             $clientId = (int) $key['id_cliente'];
             if ($clientId !== (int) $match['client_id']) {
