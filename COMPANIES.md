@@ -27,6 +27,8 @@ Las consultas están centralizadas en `src/CompanyPanelRepository.php`. Todas va
 
 ## Carga de capturas
 
+Si no se encuentra una clave corta o la clave de mayor prioridad apunta a una cartera inexistente, el movimiento se guarda sin asignar, sin comisiones y sin factura automática. No se busca otra coincidencia de menor prioridad. Los demás movimientos se procesan normalmente.
+
 La consulta, el análisis y la carga de capturas están integrados. El proceso valida duplicados, importes y claves cortas antes de guardar. Captura, movimientos, pagos, comisiones y facturas automáticas se insertan dentro de una sola transacción; cualquier error revierte la operación completa.
 
 ## Cron de depósitos STP

@@ -106,7 +106,7 @@
     .transfer-destination-card { border-color: #387857; }
     .transfer-route-summary { background: var(--color-surface-subtle); }
     .transfer-summary-icon { background: var(--color-surface); }
-    .transfer-route-summary.is-ready .transfer-summary-icon { color: var(--color-page); }
+    .transfer-route-summary.is-ready .transfer-summary-icon { background: var(--color-success); color: var(--color-page); }
     .transfer-route-summary.is-ready strong { color: var(--color-success); }
     .stp-document-links .stp-document-button { border-color: var(--color-border-control); }
     .stp-document-button--s14 { background: #e4e8ed; }

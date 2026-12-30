@@ -102,12 +102,42 @@ $pdo->exec('ALTER TABLE detalle_factura DROP CONSTRAINT prueba_fallo');
 $check($service->run()['invoices'] === 1 && $service->run()['processed'] === 0 && $count('facturas') === 3,
     'El reintento debe generar exactamente una factura.');
 
-// La carga desde la interfaz sigue aplicando la cartera original de la clave.
+// La clave más larga apunta a una cartera inexistente. No debe usarse UM123 ni UM1 en su lugar.
+$pdo->exec("INSERT INTO claves_cortas VALUES (4, 16, 'UM123X', 'Si')");
+$preview = movement_repository()->previewCaptureAssignments([
+    ['sourceIndex' => 0, 'clientId' => 16, 'amount' => 70, 'type' => 'Deposito'],
+    ['sourceIndex' => 1, 'clientId' => 13, 'amount' => 100, 'type' => 'Deposito'],
+]);
+$check(array_column($preview['rows'], 'sourceIndex') === [1] && $preview['commissionTotal'] === 2.0,
+    'Si una cartera deja de existir, la vista previa debe conservar las demás comisiones.');
+
 $html = '<table><tr><th>Fecha</th><th>Concepto</th><th>Abono</th></tr>
-    <tr><td>2026-12-07</td><td>UM1</td><td>80.00</td></tr></table>';
+    <tr><td>2026-12-07</td><td>Pago um123x</td><td>70.00</td></tr>
+    <tr><td>2026-12-07</td><td>UM1</td><td>80.00</td></tr>
+    <tr><td>2026-12-07</td><td>Desconocida</td><td>90.00</td></tr></table>';
 $capture = capture_analysis_service();
 $analysis = $capture->analyze(106, 166, $html, 9999);
+$check($analysis['summary']['with_key'] === 1 && $analysis['summary']['without_key'] === 2
+    && $analysis['movements'][0]['short_key'] === $analysis['movements'][2]['short_key']
+    && array_column($analysis['commission_preview']['rows'], 'sourceIndex') === [1]
+    && $analysis['invoice_preview']['total'] === 1,
+    'La vista previa debe ignorar la clave sin cartera al calcular asignaciones, comisiones y facturas.');
 $loaded = $capture->load(106, 166, $html, 9999, $analysis['invoice_preview']['signature']);
-$check($loaded['automaticInvoices'] === 1 && $count('facturas WHERE nombre = 24 AND id_clave_corta = 1') === 1,
+$check($loaded['loaded'] === 3 && $loaded['assigned'] === 1 && $loaded['unassigned'] === 2
+    && $loaded['commissions'] === 0 && $loaded['automaticInvoices'] === 1
+    && $count('facturas WHERE nombre = 24 AND id_clave_corta = 1') === 1,
     'La captura normal debe mantener sus reglas.');
+$check($count("pagos p JOIN captura_edo_cta c ON c.id = p.id_captura_edo_cta
+    WHERE p.id_captura = {$loaded['captureId']} AND c.descripcion IN ('Pago um123x', 'Desconocida')
+    AND p.nombre IS NULL AND p.status = 'sin asignar' AND p.id_factura = 0 AND p.saldo_acreditable = 0
+    AND c.asignado = 'no' AND c.cliente_asignado IS NULL") === 2,
+    'Ambos movimientos sin cartera deben quedar guardados y disponibles para asignar.');
+
+$manual = $capture->createManual([
+    'company_id' => 106, 'account_id' => 166, 'movement_type' => 'Retiro',
+    'amount' => '25.00', 'balance' => '100.00', 'bank_date' => '2026-12-07', 'detail' => 'UM123X',
+], 9999);
+$check($manual['assignedClientId'] === 0 && $manual['commissions'] === 0 && $manual['automaticInvoiceId'] === null
+    && $count("pagos WHERE id = {$manual['paymentId']} AND nombre IS NULL AND status = 'sin asignar'") === 1,
+    'La captura manual tampoco debe asignarse a una cartera inexistente.');
 echo "stp_deposits: ok\n";

@@ -102,6 +102,8 @@ Cada traspaso crea dos pagos:
 - depósito positivo para la cartera destino;
 - retiro negativo para la cartera origen.
 
+Al guardar, el formulario muestra los folios de entrada y salida. **Seguir traspasando** conserva las carteras de origen y destino, deja vacíos el monto y el detalle y enfoca el monto. **Continuar** vuelve al listado de traspasos.
+
 La pareja se registra en `s14_traspaso_links`. La eliminación exige encontrar ambas filas; si la pareja no puede identificarse, no elimina ninguna. Los traspasos históricos se emparejan por origen, destino, fecha, detalle y monto compensado, evitando depender de que sus IDs sean consecutivos.
 
 ## Auditoría

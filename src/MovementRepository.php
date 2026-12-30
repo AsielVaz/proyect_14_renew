@@ -731,7 +731,7 @@ final class MovementRepository
             $clientQuery->execute(['id' => $clientId]);
             $client = $clientQuery->fetch();
             if (!$client) {
-                throw new RuntimeException('La cartera #' . $clientId . ' asociada por clave corta no existe.');
+                continue;
             }
 
             $calculation = $this->calculate($amount, $movementType, $client, $iva);

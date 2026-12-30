@@ -1232,13 +1232,16 @@ try {
                     $returnParams,
                     static fn (mixed $value): bool => $value !== null && $value !== ''
                 )));
-            } elseif ($postAction === 'transfer_create') {
+            } elseif ($postAction === 'transfer_create' && $movementKey === 'traspasos') {
+                $originId = (int) ($_POST['origin_id'] ?? 0);
+                $destinationId = (int) ($_POST['destination_id'] ?? 0);
                 $amount = (float) str_replace([',', '$', ' '], '', (string) ($_POST['amount'] ?? '0'));
                 $result = movement_repository()->createTransfer(
-                    (int) ($_POST['origin_id'] ?? 0), (int) ($_POST['destination_id'] ?? 0),
-                    $amount, (string) ($_POST['detail'] ?? ''), $operatorId
+                    $originId, $destinationId, $amount, (string) ($_POST['detail'] ?? ''), $operatorId
                 );
-                flash('success', 'Traspaso creado: entrada #' . $result['entryId'] . ' y salida #' . $result['exitId'] . '.');
+                $_SESSION['transfer_results'][$result['entryId']] = $result + compact('originId', 'destinationId');
+                $_SESSION['transfer_results'] = array_slice($_SESSION['transfer_results'], -20, null, true);
+                redirect('?movement=traspasos&action=form&registered=' . $result['entryId']);
             } elseif ($postAction === 'transfer_delete') {
                 movement_repository()->deleteTransfer($paymentId, $operatorId);
                 flash('success', 'Se eliminaron la entrada y la salida del traspaso.');
@@ -2636,21 +2639,44 @@ $passkeys = $securityModule ? passkey_repository()->publicCredentialsForUser(cur
         </section>
 
         <?php if ($isTransferForm): ?>
+            <?php
+            $registeredEntryId = filter_var($_GET['registered'] ?? null, FILTER_VALIDATE_INT);
+            $transferSuccess = $_SESSION['transfer_results'][$registeredEntryId] ?? null;
+            if ($transferSuccess !== null):
+                unset($_SESSION['transfer_results'][$registeredEntryId]);
+            ?>
+                <dialog open class="glass-modal transfer-success" data-transfer-success aria-labelledby="transferSuccessTitle" aria-describedby="transferSuccessMessage">
+                    <div class="glass-modal-icon" aria-hidden="true">✓</div>
+                    <div class="glass-modal-copy">
+                        <h2 id="transferSuccessTitle">Traspaso registrado</h2>
+                        <p id="transferSuccessMessage">Entrada #<?= e($transferSuccess['entryId']) ?> y salida #<?= e($transferSuccess['exitId']) ?>.</p>
+                    </div>
+                    <form method="dialog" class="glass-modal-actions">
+                        <a class="button" href="?movement=traspasos" title="Volver al listado de traspasos">Continuar</a>
+                        <button class="button primary" type="submit" autofocus>Seguir traspasando</button>
+                    </form>
+                </dialog>
+            <?php endif; ?>
             <section class="panel transfer-form-panel">
                 <div class="panel-heading">
                     <div><p class="eyebrow">Nuevo movimiento</p><h2>Registrar traspaso</h2></div>
                     <a class="button" href="?movement=traspasos">Volver al listado</a>
                 </div>
-                <form method="post" class="transfer-form" data-transfer-form data-confirm="¿Registrar este traspaso entre carteras?" data-confirm-title="Confirmar traspaso">
+                <form method="post" action="?movement=traspasos&amp;action=form" class="transfer-form" data-transfer-form data-confirm="¿Registrar este traspaso entre carteras?" data-confirm-title="Confirmar traspaso">
                     <input type="hidden" name="csrf_token" value="<?= e(csrf_token()) ?>">
                     <input type="hidden" name="action" value="transfer_create">
-                    <div class="transfer-route" aria-label="Dirección del traspaso">
+                    <div class="transfer-route" role="group" aria-label="Dirección del traspaso">
                         <label class="transfer-account-card transfer-origin-card">
                             <span class="transfer-card-heading">
                                 <span class="transfer-card-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none"><path d="M5 12h14M13 6l6 6-6 6" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></span>
                                 <span><small>Paso 1 · Origen</small><strong>Sale dinero de</strong></span>
                             </span>
-                            <select name="origin_id" required data-transfer-origin aria-describedby="transferOriginHelp"><option value="">Seleccionar cartera origen…</option><?php foreach ($movementClients as $client): ?><option value="<?= e($client['id']) ?>"><?= e($client['nombre']) ?> (#<?= e($client['id']) ?>)</option><?php endforeach; ?></select>
+                            <select name="origin_id" required data-transfer-origin aria-describedby="transferOriginHelp">
+                                <option value="">Seleccionar cartera origen…</option>
+                                <?php foreach ($movementClients as $client): ?>
+                                    <option value="<?= e($client['id']) ?>" <?= (int) $client['id'] === ($transferSuccess['originId'] ?? null) ? 'selected' : '' ?>><?= e($client['nombre']) ?> (#<?= e($client['id']) ?>)</option>
+                                <?php endforeach; ?>
+                            </select>
                             <small id="transferOriginHelp" class="transfer-card-help">Se registrará un retiro por el monto indicado.</small>
                         </label>
 
@@ -2664,7 +2690,12 @@ $passkeys = $securityModule ? passkey_repository()->publicCredentialsForUser(cur
                                 <span class="transfer-card-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none"><path d="M5 12h14M13 6l6 6-6 6" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></span>
                                 <span><small>Paso 2 · Destino</small><strong>Recibe dinero en</strong></span>
                             </span>
-                            <select name="destination_id" required data-transfer-destination aria-describedby="transferDestinationHelp"><option value="">Seleccionar cartera destino…</option><?php foreach ($movementClients as $client): ?><option value="<?= e($client['id']) ?>"><?= e($client['nombre']) ?> (#<?= e($client['id']) ?>)</option><?php endforeach; ?></select>
+                            <select name="destination_id" required data-transfer-destination aria-describedby="transferDestinationHelp">
+                                <option value="">Seleccionar cartera destino…</option>
+                                <?php foreach ($movementClients as $client): ?>
+                                    <option value="<?= e($client['id']) ?>" <?= (int) $client['id'] === ($transferSuccess['destinationId'] ?? null) ? 'selected' : '' ?>><?= e($client['nombre']) ?> (#<?= e($client['id']) ?>)</option>
+                                <?php endforeach; ?>
+                            </select>
                             <small id="transferDestinationHelp" class="transfer-card-help">Se registrará un depósito por el mismo monto.</small>
                         </label>
                     </div>
@@ -3708,7 +3739,7 @@ $passkeys = $securityModule ? passkey_repository()->publicCredentialsForUser(cur
     document.addEventListener('submit', (event) => {
         if (event.defaultPrevented) return;
         const form = event.target;
-        if (!(form instanceof HTMLFormElement)) return;
+        if (!(form instanceof HTMLFormElement) || form.method === 'dialog') return;
         const action = form.querySelector('[name="action"]')?.value || '';
         const submitter = event.submitter;
         const isStampOnSave = (action === 'invoice_create' || action === 'complement_create')
@@ -6375,7 +6406,7 @@ $passkeys = $securityModule ? passkey_repository()->publicCredentialsForUser(cur
 <?php if ($invoiceView === 'desahogo'): ?><script src="<?= e(versioned_asset('assets/invoice-distribution.js')) ?>"></script><?php endif; ?>
 <script src="<?= e(versioned_asset('assets/manual-email.js')) ?>"></script>
 <?php if ($movementKey === 'notificador'): ?><script src="assets/payment-notifier.js"></script><?php endif; ?>
-<script src="assets/transfer.js"></script>
+<script src="<?= e(versioned_asset('assets/transfer.js')) ?>"></script>
 <script src="assets/apexcharts.js"></script>
 <script src="assets/statistics.js"></script>
 <?php if ($catalog && $key === 'usuarios' && $action === 'form'): ?><script src="<?= e(versioned_asset('assets/user-editor.js')) ?>"></script><?php endif; ?>

@@ -356,8 +356,8 @@ final class CompanyPanelRepository
             throw new RuntimeException('La captura supera el límite de 500 movimientos por análisis.');
         }
 
-        $query = $this->pdo->query("SELECT cc.id, cc.id_cliente, cc.clave_corta,
-            COALESCE(NULLIF(c.nombre, ''), CONCAT('Cliente #', cc.id_cliente)) AS cliente
+        $query = $this->pdo->query("SELECT cc.id, c.id AS id_cliente, cc.clave_corta,
+            COALESCE(NULLIF(c.nombre, ''), CONCAT('Cliente #', c.id)) AS cliente
             FROM claves_cortas cc LEFT JOIN clientes c ON c.id = cc.id_cliente
             WHERE TRIM(cc.clave_corta) <> ''
             ORDER BY CHAR_LENGTH(cc.clave_corta) DESC, cc.id ASC");
@@ -369,6 +369,10 @@ final class CompanyPanelRepository
             foreach ($keys as $key) {
                 $shortKey = mb_strtoupper(trim((string) $key['clave_corta']));
                 if ($shortKey !== '' && mb_strpos($description, $shortKey) !== false) {
+                    // Si falta la cartera de la clave prioritaria, no asignar por una coincidencia menor.
+                    if ((int) $key['id_cliente'] <= 0) {
+                        break;
+                    }
                     $match = [
                         'associated' => true,
                         'key_id' => (int) $key['id'],

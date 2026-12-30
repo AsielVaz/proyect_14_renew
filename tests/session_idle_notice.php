@@ -44,6 +44,7 @@ require dirname(__DIR__) . '/src/auth.php';
 
 $now = time();
 $_SESSION['csrf_token'] = bin2hex(random_bytes(32));
+$_SESSION['transfer_results'] = [101 => ['entryId' => 101, 'exitId' => 102, 'originId' => 1, 'destinationId' => 2]];
 $_SESSION['auth_user'] = [
     'id' => 1,
     'email' => 'prueba@example.com',
@@ -62,6 +63,9 @@ if ($notice !== 'Tu sesión terminó después de 31 minutos de inactividad. Vuel
 }
 if (isset($_SESSION['auth_user']) || isset($_SESSION['csrf_token'])) {
     throw new RuntimeException('La sesión vencida debe eliminar la identidad y el token CSRF.');
+}
+if (isset($_SESSION['transfer_results'])) {
+    throw new RuntimeException('La sesión vencida debe descartar las confirmaciones de traspasos pendientes.');
 }
 
 // Si PHP ya eliminó la sesión antes de la siguiente navegación, la marca firmada

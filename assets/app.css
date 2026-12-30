@@ -4654,8 +4654,7 @@ tbody tr:hover {
     transform: translateY(0) scale(1);
 }
 
-.manual-capture-success,
-.daily-login-message {
+dialog.glass-modal {
     position: static;
     width: min(470px, calc(100% - 32px));
     max-height: calc(100vh - 32px);
@@ -4665,25 +4664,42 @@ tbody tr:hover {
     transform: none;
 }
 
-.manual-capture-success:not([open]),
-.daily-login-message:not([open]) {
+dialog.glass-modal:not([open]) {
     display: none;
 }
 
-.manual-capture-success:modal,
-.daily-login-message:modal {
+dialog.glass-modal:modal {
     position: fixed;
     inset: 0;
     margin: auto;
 }
 
-.manual-capture-success::backdrop,
-.daily-login-message::backdrop {
+dialog.glass-modal::backdrop {
     background: var(--glass-overlay);
 }
 
-.manual-capture-success .glass-modal-actions {
+dialog.glass-modal .glass-modal-actions {
     flex-wrap: wrap;
+}
+
+.transfer-success .glass-modal-icon {
+    background: var(--color-success-bg);
+    color: var(--color-success);
+}
+
+.transfer-success h2 {
+    margin-bottom: 4px;
+}
+
+.transfer-success .button:focus-visible,
+.transfer-form input:focus-visible {
+    outline-color: var(--color-label);
+}
+
+@media (max-width: 440px) {
+    .transfer-success .glass-modal-actions .button {
+        width: 100%;
+    }
 }
 
 .daily-login-message {
@@ -4697,7 +4713,6 @@ tbody tr:hover {
 
 .daily-login-message .glass-modal-actions {
     align-items: center;
-    flex-wrap: wrap;
 }
 
 .daily-login-message [role="timer"] {
@@ -6062,6 +6077,7 @@ body.has-invoice-email-modal {
 
 .transfer-direction span {
     margin-bottom: -2px;
+    color: var(--color-label);
     font-size: 10px;
     font-weight: 850;
     letter-spacing: 0.12em;
@@ -6159,12 +6175,12 @@ body.has-invoice-email-modal {
     }
 
     .transfer-direction svg {
-        width: 64px;
+        width: 44px;
         transform: rotate(90deg);
     }
 
     .transfer-direction span {
-        margin-bottom: -8px;
+        margin-bottom: 8px;
     }
 }
 

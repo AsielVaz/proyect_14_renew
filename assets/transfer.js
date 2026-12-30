@@ -51,4 +51,12 @@
     });
 
     updateRoute();
+
+    const success = document.querySelector('[data-transfer-success]');
+    if (success && typeof success.showModal === 'function') {
+        success.removeAttribute('open');
+        success.showModal();
+        success.addEventListener('close', () => amount.focus(), {once: true});
+        window.history.replaceState(window.history.state, '', form.getAttribute('action'));
+    }
 })();
