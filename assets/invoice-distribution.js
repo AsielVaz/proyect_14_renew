@@ -52,27 +52,6 @@
         rows.replaceChildren();
     }
 
-    // No reinterpretar comas mal colocadas como separadores de miles.
-    function formatAmount() {
-        const value = amount.value.replace(/^\s*\$?\s*/, '').trimEnd();
-        if (!/^(?:\d{1,10}|\d{1,3}(?:,\d{3}){1,3})(?:\.\d{0,2})?$/.test(value)) return;
-        const offset = amount.value.length - amount.selectionStart;
-        const [whole, decimals] = value.replaceAll(',', '').split('.');
-        const grouped = whole.replace(/^0+(?=\d)/, '').replace(/\B(?=(\d{3})+(?!\d))/g, ',');
-        amount.value = decimals === undefined ? grouped : grouped + '.' + decimals;
-        const position = Math.max(0, amount.value.length - offset);
-        amount.setSelectionRange(position, position);
-    }
-    amount.addEventListener('beforeinput', () => {
-        const value = amount.value;
-        if (!/^\d{1,3}(?:,\d{3}){1,3}(?:\.\d{0,2})?$/.test(value)) return;
-        const ungrouped = index => value.slice(0, index).replaceAll(',', '').length;
-        const start = ungrouped(amount.selectionStart);
-        const end = ungrouped(amount.selectionEnd);
-        amount.value = value.replaceAll(',', '');
-        amount.setSelectionRange(start, end);
-    });
-    amount.addEventListener('input', formatAmount);
     amount.addEventListener('input', reset);
     form.elements.issuer.addEventListener('change', reset);
     form.elements.receiver.addEventListener('change', reset);
@@ -108,13 +87,13 @@
         if (busy) return;
         reset();
         if (!form.checkValidity()) {
-            error.textContent = 'Selecciona las dos empresas y escribe el monto a desahogar.';
+            error.textContent = amount.validity.customError ? amount.validationMessage
+                : 'Selecciona las dos empresas y escribe el monto a desahogar.';
             error.hidden = false;
             const missing = form.querySelector(':invalid');
             (missing.closest('.search-select')?.querySelector('button') || missing).focus();
             return;
         }
-        formatAmount();
         const data = new FormData(form);
         busy = true;
         lock(true);

@@ -2277,7 +2277,7 @@ $passkeys = $securityModule ? passkey_repository()->publicCredentialsForUser(cur
                             <label class="field invoice-concept-select"><span>Concepto *</span><select id="invoiceConcept" disabled required><option value="">Selecciona primero una empresa…</option></select><small id="invoiceConceptHint">La cantidad y el total son libres; el precio unitario se calcula automáticamente.</small></label>
                             <label class="field invoice-concept-description"><span>Descripción *</span><textarea id="invoiceConceptDescription" rows="3" maxlength="1000" required></textarea></label>
                             <label class="field"><span>Cantidad *</span><input type="number" id="invoiceConceptQuantity" min="1" step="1" value="1" required data-quantity-decimals="6"></label>
-                            <label class="field"><span>Total con IVA *</span><input type="number" id="invoiceConceptPrice" min="0" step="0.01" value="0" required></label>
+                            <label class="field"><span>Total con IVA *</span><input type="number" id="invoiceConceptPrice" data-money min="0" step="0.01" value="0" required></label>
                             <label class="field"><span>IVA *</span><select id="invoiceConceptTax"><option value="16">16%</option><option value="0">0%</option></select></label>
                             <div class="invoice-concept-preview" aria-live="polite"><span>Precio unitario con IVA</span><strong id="invoiceConceptPreviewTotal">$0.00</strong></div>
                         </div>
@@ -2773,7 +2773,7 @@ $passkeys = $securityModule ? passkey_repository()->publicCredentialsForUser(cur
                     </div>
 
                     <div class="transfer-details-grid">
-                        <label class="field"><span>Monto que se transfiere *</span><input type="number" name="amount" min="0.01" step="0.01" inputmode="decimal" placeholder="$0.00" required data-transfer-amount></label>
+                        <label class="field"><span>Monto que se transfiere *</span><input type="number" name="amount" data-money min="0.01" step="0.01" inputmode="decimal" placeholder="$0.00" required data-transfer-amount></label>
                         <label class="field"><span>Motivo o detalle *</span><input type="text" name="detail" maxlength="500" placeholder="Ej. Ajuste entre carteras" required></label>
                     </div>
                     <p class="transfer-validation" data-transfer-validation role="alert" hidden></p>
@@ -3379,7 +3379,7 @@ $passkeys = $securityModule ? passkey_repository()->publicCredentialsForUser(cur
                         <input type="hidden" name="csrf_token" value="<?= e(csrf_token()) ?>">
                         <label><span>Operación</span><select name="mode" required><option value="necesito">Dinero que necesito</option><option value="queda">Dinero que me queda</option></select></label>
                         <label><span>Cartera</span><select name="client_id" required><option value="">Seleccionar…</option><?php foreach ($dashboardCalculators['clients'] as $client): ?><option value="<?= e($client['id']) ?>"><?= e($client['nombre']) ?></option><?php endforeach; ?></select></label>
-                        <label><span>Monto</span><input type="number" name="amount" min="0.01" step="0.01" placeholder="0.00" required></label>
+                        <label><span>Monto</span><input type="number" name="amount" data-money min="0.01" step="0.01" placeholder="0.00" required></label>
                         <button type="submit" class="button primary">Calcular</button>
                     </form>
                     <div class="calculator-result balance-calculator-result" data-calculator-result hidden><span>Resultado</span><strong data-balance-result>$0.00</strong><small data-balance-detail></small></div>
@@ -3395,7 +3395,7 @@ $passkeys = $securityModule ? passkey_repository()->publicCredentialsForUser(cur
                     <form data-dashboard-calculator="banking" class="calculator-form">
                         <input type="hidden" name="csrf_token" value="<?= e(csrf_token()) ?>">
                         <label><span>Empresa</span><select name="company_id" required><option value="">Seleccionar…</option><?php foreach ($dashboardCalculators['companies'] as $company): ?><option value="<?= e($company['id']) ?>"><?= e($company['razon']) ?></option><?php endforeach; ?></select></label>
-                        <label><span>Monto</span><input type="number" name="amount" min="0.01" step="0.01" placeholder="0.00" required></label>
+                        <label><span>Monto</span><input type="number" name="amount" data-money min="0.01" step="0.01" placeholder="0.00" required></label>
                         <button type="submit" class="button primary">Calcular</button>
                     </form>
                     <div class="calculator-table" data-calculator-result hidden><table><thead><tr><th>Proveedor</th><th>Monto</th><th>% calc.</th><th>% config.</th></tr></thead><tbody data-banking-rows></tbody><tfoot><tr><th>Total</th><th data-banking-total></th><th colspan="2"></th></tr></tfoot></table></div>
@@ -3411,7 +3411,7 @@ $passkeys = $securityModule ? passkey_repository()->publicCredentialsForUser(cur
                     <form data-dashboard-calculator="dispersal" class="calculator-form">
                         <input type="hidden" name="csrf_token" value="<?= e(csrf_token()) ?>">
                         <label><span>Cantidad de bancas</span><select name="units" required><option value="">Seleccionar…</option><?php for ($units = 1; $units <= 5; $units++): ?><option value="<?= $units ?>"><?= $units ?> banca<?= $units === 1 ? '' : 's' ?></option><?php endfor; ?></select></label>
-                        <label><span>Monto</span><input type="number" name="amount" min="0.01" step="0.01" placeholder="0.00" required></label>
+                        <label><span>Monto</span><input type="number" name="amount" data-money min="0.01" step="0.01" placeholder="0.00" required></label>
                         <label><span>Cuentas</span><input type="text" name="accounts" placeholder="Cuenta 1, Cuenta 2…" required></label>
                         <button type="submit" class="button primary">Calcular</button>
                     </form>
@@ -3566,6 +3566,7 @@ $passkeys = $securityModule ? passkey_repository()->publicCredentialsForUser(cur
                             <input id="<?= e($inputId) ?>" type="<?= e($field['type']) ?>" name="<?= e($name) ?>" value="<?= e($value) ?>"
                                 <?= $required ? 'required' : '' ?>
                                 <?= isset($field['maxlength']) && $field['maxlength'] ? 'maxlength="' . e($field['maxlength']) . '"' : '' ?>
+                                <?= !empty($field['money']) ? 'data-money' : '' ?>
                                 <?= isset($field['step']) ? 'step="' . e($field['step']) . '"' : '' ?>
                                 <?= isset($field['min']) && $field['min'] !== null ? 'min="' . e($field['min']) . '"' : '' ?>
                                 <?= isset($field['max']) && $field['max'] !== null ? 'max="' . e($field['max']) . '"' : '' ?>
@@ -3751,6 +3752,7 @@ $passkeys = $securityModule ? passkey_repository()->publicCredentialsForUser(cur
     </section>
 </div>
 
+<script src="<?= e(versioned_asset('assets/money-input.js')) ?>"></script>
 <script nonce="<?= e(csp_nonce()) ?>">
 (() => {
     const systemLoader = document.getElementById('systemLoader');
@@ -4570,7 +4572,7 @@ $passkeys = $securityModule ? passkey_repository()->publicCredentialsForUser(cur
     const updateInvoiceConceptPreview = () => {
         if (!invoiceConceptPreviewTotal) return;
         const quantity = Number(invoiceConceptQuantity?.value) || 0;
-        const total = Number(invoiceConceptPrice?.value) || 0;
+        const total = MoneyInput.number(invoiceConceptPrice) || 0;
         invoiceConceptPreviewTotal.textContent = invoiceMoney.format(quantity > 0 ? total / quantity : 0);
     };
 
@@ -4592,7 +4594,7 @@ $passkeys = $securityModule ? passkey_repository()->publicCredentialsForUser(cur
         if (invoiceConceptPrice) {
             invoiceConceptPrice.min = '0';
             invoiceConceptPrice.removeAttribute('max');
-            if (useDefaults) invoiceConceptPrice.value = defaultInvoiceConceptTotal();
+            if (useDefaults) MoneyInput.set(invoiceConceptPrice, defaultInvoiceConceptTotal());
         }
         if (useDefaults && invoiceConceptDescription) invoiceConceptDescription.value = option.dataset.description || '';
         if (invoiceConceptTax) {
@@ -4627,7 +4629,7 @@ $passkeys = $securityModule ? passkey_repository()->publicCredentialsForUser(cur
             setInvoiceConceptQuantity(row.querySelector('[name="quantity[]"]')?.value || '1');
             const storedQuantity = Number(invoiceConceptQuantity.value) || 0;
             const storedUnitPrice = Number(row.querySelector('[name="unit_price[]"]')?.value) || 0;
-            invoiceConceptPrice.value = String(Math.round(storedQuantity * storedUnitPrice * 100) / 100);
+            MoneyInput.set(invoiceConceptPrice, Math.round(storedQuantity * storedUnitPrice * 100) / 100);
             invoiceConceptTax.value = row.querySelector('[name="tax_rate[]"]')?.value || '16';
             invoiceConceptTitle.textContent = 'Editar concepto';
             saveInvoiceConcept.textContent = 'Guardar cambios';
@@ -4635,7 +4637,7 @@ $passkeys = $securityModule ? passkey_repository()->publicCredentialsForUser(cur
             invoiceConcept.value = '';
             configureInvoiceConcept(true);
             setInvoiceConceptQuantity('1');
-            invoiceConceptPrice.value = defaultInvoiceConceptTotal();
+            MoneyInput.set(invoiceConceptPrice, defaultInvoiceConceptTotal());
             invoiceConceptTax.value = '16';
             invoiceConceptTitle.textContent = 'Agregar concepto';
             saveInvoiceConcept.textContent = 'Agregar al resumen';
@@ -4988,7 +4990,7 @@ $passkeys = $securityModule ? passkey_repository()->publicCredentialsForUser(cur
         invoiceLines.querySelector('.invoice-empty')?.remove();
         const row = editingInvoiceLine || document.createElement('tr');
         const quantity = Number(invoiceConceptQuantity.value);
-        const totalWithTax = Number(invoiceConceptPrice.value);
+        const totalWithTax = MoneyInput.number(invoiceConceptPrice);
         const unitPrice = totalWithTax / quantity;
         renderInvoiceLine(row, option, {
             description,
@@ -5025,37 +5027,8 @@ $passkeys = $securityModule ? passkey_repository()->publicCredentialsForUser(cur
         minimumFractionDigits: 2, maximumFractionDigits: 2,
     });
 
-    const readComplementAmount = (value) => {
-        const decimal = value.trim().replaceAll(',', '');
-        return /^-?(?:\d+(?:\.\d{0,2})?|\.\d{1,2})$/.test(decimal) ? Number(decimal) : NaN;
-    };
-
-    const formatComplementAmountInput = (event) => {
-        const input = event.currentTarget;
-        const {value, selectionStart} = input;
-        const decimal = value.replaceAll(',', '');
-        if (event.isComposing || !/^-?\d*(?:\.\d*)?$/.test(decimal)) return;
-
-        const [integer, fraction] = decimal.split('.');
-        const grouped = integer.replace(/\B(?=(\d{3})+(?!\d))/g, ',');
-        const formatted = fraction === undefined ? grouped : `${grouped}.${fraction.slice(0, 2)}`;
-        if (formatted === value) return;
-
-        const beforeCaret = value.slice(0, selectionStart);
-        let remaining = beforeCaret.replaceAll(',', '').length;
-        let caret = 0;
-        while (remaining > 0 && caret < formatted.length) {
-            if (formatted[caret++] !== ',') remaining--;
-        }
-        if (formatted[caret] === ',' && (beforeCaret.endsWith(',') || event.inputType === 'deleteContentForward')) {
-            caret++;
-        }
-        input.value = formatted;
-        input.setSelectionRange(caret, caret);
-    };
-
     const complementAmountCents = (input) => {
-        const amount = readComplementAmount(input.value);
+        const amount = MoneyInput.number(input);
         return Number.isNaN(amount) ? 0 : Math.round(amount * 100);
     };
 
@@ -5204,17 +5177,22 @@ $passkeys = $securityModule ? passkey_repository()->publicCredentialsForUser(cur
         row.dataset.validated = 'false';
         row.dataset.balance = '0';
         row.hidden = true;
-        row.innerHTML = '<td><input type="hidden" name="invoice_uuid[]"><input type="hidden" name="invoice_manual_token[]"><strong data-complement-uuid></strong><small data-complement-invoice></small></td><td data-complement-balance>—</td><td><input type="text" inputmode="decimal" name="amount[]" aria-label="Monto pagado" disabled></td><td><input type="text" data-complement-installment aria-label="Parcialidad calculada" readonly></td><td data-complement-remaining>—</td><td data-complement-tax-treatment>—</td><td><button type="button" class="button danger invoice-remove-line" data-complement-remove>×</button></td>';
+        row.innerHTML = '<td><input type="hidden" name="invoice_uuid[]"><input type="hidden" name="invoice_manual_token[]"><strong data-complement-uuid></strong><small data-complement-invoice></small></td><td data-complement-balance>—</td><td><input type="text" inputmode="decimal" name="amount[]" data-money aria-label="Monto pagado" disabled></td><td><input type="text" data-complement-installment aria-label="Parcialidad calculada" readonly></td><td data-complement-remaining>—</td><td data-complement-tax-treatment>—</td><td><button type="button" class="button danger invoice-remove-line" data-complement-remove aria-label="Quitar factura del complemento">×</button></td>';
+        const headers = complementLines.closest('table').tHead.rows[0].cells;
+        for (const cell of row.cells) {
+            const label = headers[cell.cellIndex].textContent;
+            if (label) cell.dataset.label = label;
+        }
         row.querySelector('[name="invoice_uuid[]"]').value = uuid;
         const amount = row.querySelector('[name="amount[]"]');
+        MoneyInput.init(amount);
         amount.addEventListener('input', (event) => {
             if (event.isComposing) return;
-            formatComplementAmountInput(event);
             limitComplementAmount(row, amount, complementTotalCents(row));
             recalculateComplement();
         });
         amount.addEventListener('blur', () => {
-            const value = readComplementAmount(amount.value);
+            const value = MoneyInput.number(amount);
             if (Number.isFinite(value)) amount.value = complementAmountFormat.format(value);
         });
         const remove = row.querySelector('[data-complement-remove]');
@@ -5435,8 +5413,8 @@ $passkeys = $securityModule ? passkey_repository()->publicCredentialsForUser(cur
         fields.forEach((name) => formData.delete(name));
         complementLines.querySelectorAll('tr[data-complement-line][data-validated="true"]').forEach((row) => {
             fields.forEach((name) => {
-                const value = row.querySelector(`[name="${name}"]`).value;
-                formData.append(name, name === 'amount[]' ? readComplementAmount(value).toFixed(2) : value);
+                const field = row.querySelector(`[name="${name}"]`);
+                formData.append(name, name === 'amount[]' ? MoneyInput.number(field).toFixed(2) : field.value);
             });
         });
     });
@@ -5457,7 +5435,7 @@ $passkeys = $securityModule ? passkey_repository()->publicCredentialsForUser(cur
         }
         for (const row of rows) {
             const input = row.querySelector('[name="amount[]"]');
-            const amount = readComplementAmount(input.value);
+            const amount = MoneyInput.number(input);
             const balance = Number(row.dataset.balance);
             if (Number.isFinite(amount) && amount >= 0.01 && amount <= balance + 0.001) continue;
             event.preventDefault();

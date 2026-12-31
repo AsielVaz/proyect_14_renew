@@ -25,7 +25,7 @@
 
         const originName = selectedName(origin, 'Origen pendiente');
         const destinationName = selectedName(destination, 'Destino pendiente');
-        const numericAmount = Number(amount.value);
+        const numericAmount = MoneyInput.number(amount);
         const amountText = Number.isFinite(numericAmount) && numericAmount > 0 ? currency.format(numericAmount) : 'el monto indicado';
 
         if (origin.value && destination.value && !sameWallet) {

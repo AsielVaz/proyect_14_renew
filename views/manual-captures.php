@@ -62,9 +62,9 @@ $captureBaseQuery = ['movement' => 'capturas-manuales', 'view' => $captureSectio
                     <legend><span>2</span><strong>Datos del movimiento</strong></legend>
                     <div class="manual-capture-grid">
                         <label class="field"><span>Tipo de movimiento *</span><select name="movement_type" required data-manual-type><option value="">Seleccionar…</option><option value="Deposito">Depósito</option><option value="Retiro">Retiro</option></select></label>
-                        <label class="field"><span>Monto *</span><input type="number" name="amount" min="0.01" max="999999999999.99" step="0.01" inputmode="decimal" placeholder="0.00" required data-manual-amount></label>
+                        <label class="field"><span>Monto *</span><input type="number" name="amount" min="0.01" max="999999999999.99" step="0.01" inputmode="decimal" placeholder="0.00" required data-money data-manual-amount></label>
                         <label class="field"><span>Fecha del banco *</span><input type="date" name="bank_date" value="<?= e(date('Y-m-d')) ?>" required></label>
-                        <label class="field"><span>Saldo mostrado por el banco *</span><input type="number" name="balance" step="0.01" inputmode="decimal" placeholder="0.00" required data-manual-balance><small>Puede ser positivo, cero o negativo.</small></label>
+                        <label class="field"><span>Saldo mostrado por el banco *</span><input type="number" name="balance" min="-999999999999.99" max="999999999999.99" step="0.01" inputmode="decimal" placeholder="0.00" required data-money data-manual-balance><small>Puede ser positivo, cero o negativo.</small></label>
                     </div>
                     <label class="field manual-capture-detail"><span>Detalle o concepto bancario *</span><textarea name="detail" rows="3" maxlength="500" placeholder="Copia el concepto completo; aquí se buscará la clave corta del cliente." required></textarea><small>Se conserva el texto original y se usa para detectar la cartera, comisiones y facturación automática.</small></label>
                 </fieldset>
@@ -114,7 +114,7 @@ $captureBaseQuery = ['movement' => 'capturas-manuales', 'view' => $captureSectio
 
 <?php if ($manualCaptureIsForm && $manualCaptureCatalog !== []): ?>
 <script nonce="<?= e(csp_nonce()) ?>">
-(() => {
+document.addEventListener('DOMContentLoaded', () => {
     const form = document.querySelector('[data-manual-capture-form]');
     if (!form) return;
     const catalog = <?= json_encode($manualCaptureCatalog, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) ?>;
@@ -128,18 +128,21 @@ $captureBaseQuery = ['movement' => 'capturas-manuales', 'view' => $captureSectio
     const changeOutput = form.querySelector('[data-manual-change]');
     const reportedOutput = form.querySelector('[data-manual-reported]');
     const changeLabel = form.querySelector('[data-manual-change-label]');
-    const money = (value, currency = 'MXN') => new Intl.NumberFormat('es-MX', {style:'currency', currency, maximumFractionDigits:2}).format(Number(value) || 0);
+    const formats = new Map();
     const updatePreview = () => {
         const option = account.selectedOptions[0];
         const currency = option?.dataset.currency || 'MXN';
-        const movementAmount = Math.abs(Number(amount.value) || 0);
+        if (!formats.has(currency)) formats.set(currency, new Intl.NumberFormat('es-MX', {style: 'currency', currency, maximumFractionDigits: 2}));
+        const money = formats.get(currency).format;
+        const movementAmount = Math.abs(MoneyInput.number(amount) || 0);
+        const reported = MoneyInput.number(balance);
         const direction = type.value === 'Retiro' ? -1 : (type.value === 'Deposito' ? 1 : 0);
-        currentOutput.textContent = option?.dataset.balance !== undefined ? money(option.dataset.balance, currency) : '—';
-        changeOutput.textContent = direction ? `${direction > 0 ? '+' : '−'}${money(movementAmount, currency)}` : '—';
+        currentOutput.textContent = option?.dataset.balance !== undefined ? money(option.dataset.balance) : '—';
+        changeOutput.textContent = direction ? `${direction > 0 ? '+' : '−'}${money(movementAmount)}` : '—';
         changeOutput.classList.toggle('is-withdrawal', direction < 0);
         changeOutput.classList.toggle('is-deposit', direction > 0);
         changeLabel.textContent = direction ? (direction > 0 ? 'Depósito agregado' : 'Retiro descontado') : 'Selecciona tipo y monto';
-        reportedOutput.textContent = balance.value !== '' ? money(balance.value, currency) : '—';
+        reportedOutput.textContent = Number.isFinite(reported) ? money(reported) : '—';
     };
     const updateAccounts = () => {
         const selectedCompany = catalog.find(item => String(item.id) === company.value);
@@ -148,7 +151,8 @@ $captureBaseQuery = ['movement' => 'capturas-manuales', 'view' => $captureSectio
         accounts.forEach(item => {
             const option = new Option(`${item.bank} · ${item.name}`, String(item.id));
             option.dataset.balance = String(item.balance ?? 0);
-            option.dataset.currency = item.currency || 'MXN';
+            const currency = (item.currency || 'MXN').trim().toUpperCase();
+            option.dataset.currency = /^D[OÓ]LARES$/.test(currency) ? 'USD' : (/^[A-Z]{3}$/.test(currency) ? currency : 'MXN');
             account.add(option);
         });
         account.disabled = accounts.length === 0;
@@ -161,6 +165,6 @@ $captureBaseQuery = ['movement' => 'capturas-manuales', 'view' => $captureSectio
     amount.addEventListener('input', updatePreview);
     balance.addEventListener('input', updatePreview);
     updateAccounts();
-})();
+});
 </script>
 <?php endif; ?>

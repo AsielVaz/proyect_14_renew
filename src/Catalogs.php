@@ -63,11 +63,11 @@ final class Catalogs
                     'color' => self::color('Color') + ['section' => 'Presentación'],
                     'texto' => self::color('Color de texto'),
                     'fecha_inicial' => self::date('Fecha inicial') + ['section' => 'Saldo y operación'],
-                    'saldo_inicial' => self::number('Saldo inicial', false, '0.01'),
+                    'saldo_inicial' => self::money('Saldo inicial'),
                     'alerta' => self::number('Alerta'),
                     'status_banco' => self::select('Estado', ['AC' => 'Activo', 'IN' => 'Inactivo']),
-                    'limite_superior' => self::number('Límite superior', false, '0.01'),
-                    'limite_inferior' => self::number('Límite inferior', false, '0.01'),
+                    'limite_superior' => self::money('Límite superior'),
+                    'limite_inferior' => self::money('Límite inferior'),
                 ],
             ],
             'carteras' => [
@@ -154,8 +154,8 @@ final class Catalogs
                     'clave_producto' => self::text('Clave de producto', true, 100),
                     'clave_unidad_medida' => self::relation('Unidad de medida', 'catalogo_unidad_medida', 'clave_unidad_medida', 'nombre_unidad_medida', true),
                     'razon' => self::relation('Empresa', 'empresas', 'id', 'razon', true) + ['section' => 'Empresa y límites'],
-                    'precio_min' => self::number('Precio mínimo', true, '0.01'),
-                    'precio_max' => self::number('Precio máximo', true, '0.01'),
+                    'precio_min' => self::money('Precio mínimo', true),
+                    'precio_max' => self::money('Precio máximo', true),
                     'unidades_max' => self::number('Unidades máximas'),
                     'facturable_auto' => self::select('Facturable automáticamente', ['si' => 'Sí', 'no' => 'No']) + ['section' => 'Impuestos y automatización'],
                     'aplica_iva' => self::select('Aplica IVA', ['si' => 'Sí', 'no' => 'No'], true),
@@ -292,6 +292,7 @@ final class Catalogs
     private static function file(string $label, string $accept = ''): array { return compact('label', 'accept') + ['type' => 'file', 'required' => false]; }
     private static function password(string $label, bool $required = false): array { return compact('label', 'required') + ['type' => 'password', 'writeOnly' => true]; }
     private static function number(string $label, bool $required = false, string $step = '1', ?int $min = null, ?int $max = null): array { return compact('label', 'required', 'step', 'min', 'max') + ['type' => 'number']; }
+    private static function money(string $label, bool $required = false): array { return self::number($label, $required, '0.01') + ['money' => true]; }
     private static function select(string $label, array $options, bool $required = false): array { return compact('label', 'options', 'required') + ['type' => 'select']; }
     private static function relation(string $label, string $table, string $value, string $display, bool $required = false): array { return compact('label', 'required') + ['type' => 'relation', 'relation' => compact('table', 'value', 'display')]; }
 }

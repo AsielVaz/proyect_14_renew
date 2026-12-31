@@ -71,7 +71,7 @@
         const rows = conceptRows().map((row) => ({
             description: row.querySelector('[data-concept-description]').value.trim(),
             quantity: row.querySelector('[data-concept-quantity]').value,
-            price: row.querySelector('[data-concept-price]').value,
+            price: MoneyInput.raw(row.querySelector('[data-concept-price]')),
             tax: row.querySelector('[data-concept-tax]').checked,
         }));
         conceptsJson.value = JSON.stringify(rows);
@@ -95,11 +95,12 @@
         row.innerHTML = `
             <td><textarea rows="2" maxlength="2000" required data-concept-description aria-label="Descripción del concepto"></textarea></td>
             <td><input type="number" min="1" max="1000000" step="1" value="1" required data-concept-quantity data-quantity-decimals="4" aria-label="Cantidad"></td>
-            <td><input type="number" min="0" max="1000000" step="0.01" value="0.00" required data-concept-price aria-label="Precio unitario"></td>
+            <td><input type="number" min="0" max="1000000" step="0.01" value="0.00" required data-money data-concept-price aria-label="Precio unitario"></td>
             <td><label class="manual-tax-toggle"><input type="checkbox" checked data-concept-tax><span>Sí</span></label></td>
             <td><strong data-concept-amount>$0.00</strong></td>
             <td><button type="button" class="manual-remove-concept" data-remove-concept aria-label="Eliminar concepto">×</button></td>`;
         conceptsBody.appendChild(row);
+        MoneyInput.init(row.querySelector('[data-concept-price]'));
         row.querySelector('[data-concept-description]').focus();
         syncConcepts();
     }

@@ -38,7 +38,7 @@ $recipients = invoice_repository()->receivers(InvoiceDistributionService::CLIENT
                 <span>Monto a desahogar</span>
                 <span class="distribution-money">
                     <span aria-hidden="true">$</span>
-                    <input type="text" name="amount" inputmode="decimal" placeholder="0.00" autocomplete="off" aria-describedby="distributionHint" required>
+                    <input type="text" name="amount" inputmode="decimal" placeholder="0.00" autocomplete="off" aria-describedby="distributionHint" required data-money>
                     <span aria-hidden="true">MXN</span>
                 </span>
                 <small id="distributionHint">Mínimo de $40,000.00 con IVA incluido.</small>
