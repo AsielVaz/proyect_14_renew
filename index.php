@@ -288,8 +288,11 @@ $invoiceListView = $invoiceView === 'list' || $invoiceDistributionArea;
 $editingInvoice = $invoiceView === 'edit';
 $invoiceModule = $invoiceListView || in_array($invoiceView, ['create', 'edit', 'complements', 'desahogo'], true);
 $invoiceCreatedBy = $invoiceDistributionArea ? App\InvoiceDistributionService::PROCESS_USER : null;
-$invoiceListReturn = $invoiceDistributionArea ? '?' . http_build_query($_GET) : '?invoice=list';
-$invoiceEditFilters = array_intersect_key($_GET, array_flip(['q', 'from', 'to', 'pending', 'automatic', 'payment_status', 'payment_method', 'page']));
+$invoiceCompanyId = $invoiceListView
+    ? (filter_var($_GET['company'] ?? null, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]) ?: null)
+    : null;
+$invoiceEditFilters = array_intersect_key($_GET, array_flip(['q', 'from', 'to', 'pending', 'automatic', 'payment_status', 'payment_method', 'company', 'page']));
+$invoiceListReturn = $invoiceListView ? '?' . http_build_query(['invoice' => $invoiceView] + $invoiceEditFilters) : '?invoice=list';
 if ($invoiceDistributionArea) $invoiceEditFilters['area'] = '1';
 if ($editingInvoice) {
     $returnView = $clientPortal === null && ($_GET['area'] ?? '') === '1' ? 'area-desahogo' : 'list';
@@ -496,6 +499,33 @@ if ($_SERVER['REQUEST_METHOD'] === 'GET' && ($_GET['export'] ?? '') === 'xlsx' &
     exit;
 }
 
+if ($invoiceListView && $_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['action'] ?? '') === 'invoice_archive') {
+    $path = null;
+    try {
+        verify_csrf();
+        $operatorId = current_operator_id();
+        $archive = new App\InvoiceArchiveService(invoice_repository(), pdf_document_service());
+        session_write_close();
+        $path = tempnam(sys_get_temp_dir(), 's14-facturas-');
+        if (!$path) throw new RuntimeException('No se pudo preparar la descarga de facturas.');
+        $archive->write($path, (array) ($_POST['invoices'] ?? []), $operatorId, $invoiceCreatedBy, $invoiceCompanyId);
+        header('Content-Type: application/zip');
+        header('Content-Disposition: attachment; filename="facturas-' . date('Y-m-d') . '.zip"');
+        header('Content-Length: ' . filesize($path));
+        readfile($path);
+    } catch (Throwable $exception) {
+        $expected = $exception instanceof RuntimeException && !($exception instanceof PDOException);
+        if (!$expected) error_log('ZIP de facturas: ' . $exception->getMessage());
+        http_response_code($expected ? 422 : 500);
+        header('Content-Type: application/json; charset=UTF-8');
+        echo json_encode(['ok' => false, 'message' => $expected ? $exception->getMessage()
+            : 'No fue posible preparar el ZIP de facturas.'], JSON_UNESCAPED_UNICODE | JSON_INVALID_UTF8_SUBSTITUTE);
+    } finally {
+        if (is_string($path) && is_file($path)) unlink($path);
+    }
+    exit;
+}
+
 if ($_SERVER['REQUEST_METHOD'] === 'GET' && ($_GET['export'] ?? '') === 'xlsx'
     && ($invoiceListView || ($complementModule && $complementView === 'list'))) {
     try {
@@ -503,7 +533,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'GET' && ($_GET['export'] ?? '') === 'xlsx'
         [$dateFrom, $dateTo] = filter_date_range($_GET['from'] ?? '', $_GET['to'] ?? '');
         if ($invoiceListView) {
             $sourceRows = invoice_repository()->exportRows(
-                $search, $dateFrom, $dateTo, $invoicePendingOnly, $invoiceAutomaticOnly, $invoicePaymentStatus, $invoicePaymentMethod, $invoiceCreatedBy
+                $search, $dateFrom, $dateTo, $invoicePendingOnly, $invoiceAutomaticOnly, $invoicePaymentStatus, $invoicePaymentMethod, $invoiceCreatedBy, $invoiceCompanyId
             );
             $headers = [
                 'id' => 'ID', 'fecha' => 'Fecha', 'serie' => 'Serie', 'folio' => 'Folio',
@@ -1506,6 +1536,7 @@ $passkeys = $securityModule ? passkey_repository()->publicCredentialsForUser(cur
     <link rel="stylesheet" href="<?= e(versioned_asset('assets/chat.css')) ?>">
     <link rel="stylesheet" href="<?= e(versioned_asset('assets/dark.css')) ?>" media="screen">
     <link rel="stylesheet" href="<?= e(versioned_asset('assets/navigation.css')) ?>">
+    <?php if ($invoiceListView): ?><link rel="stylesheet" href="<?= e(versioned_asset('assets/invoice-list.css')) ?>"><?php endif; ?>
     <?php if ($invoiceView === 'desahogo'): ?>
         <link rel="stylesheet" href="<?= e(versioned_asset('assets/invoice-distribution.css')) ?>">
     <?php endif; ?>
@@ -2294,41 +2325,65 @@ $passkeys = $securityModule ? passkey_repository()->publicCredentialsForUser(cur
             <?php
             $invoicePage = max(1, (int) ($_GET['page'] ?? 1));
             $invoiceSearch = trim((string) ($_GET['q'] ?? ''));
+            $invoiceIssuers = invoice_repository()->issuers();
             [$invoiceFrom, $invoiceTo] = filter_date_range($_GET['from'] ?? '', $_GET['to'] ?? '');
             $invoiceResult = invoice_repository()->page(
                 $invoiceSearch, $invoicePage, 25, $invoiceFrom, $invoiceTo, $invoicePendingOnly, $invoiceAutomaticOnly,
                 paymentStatus: $invoicePaymentStatus,
                 paymentMethod: $invoicePaymentMethod,
-                createdBy: $invoiceCreatedBy
+                createdBy: $invoiceCreatedBy, companyId: $invoiceCompanyId
             );
             $invoicePendingCount = invoice_repository()->countPendingStamp(
-                $invoiceSearch, $invoiceFrom, $invoiceTo, $invoiceAutomaticOnly, $invoicePaymentStatus, $invoicePaymentMethod, $invoiceCreatedBy
+                $invoiceSearch, $invoiceFrom, $invoiceTo, $invoiceAutomaticOnly, $invoicePaymentStatus, $invoicePaymentMethod, $invoiceCreatedBy, $invoiceCompanyId
             );
             $invoiceFilters = ['invoice' => $invoiceView, 'q' => $invoiceSearch, 'from' => $invoiceFrom, 'to' => $invoiceTo,
+                'company' => $invoiceCompanyId,
                 'pending' => $invoicePendingOnly ? '1' : null, 'automatic' => $invoiceAutomaticOnly ? '1' : null,
                 'payment_status' => $invoicePaymentStatus ?: null, 'payment_method' => $invoicePaymentMethod ?: null];
             $invoiceToggleFilters = array_replace($invoiceFilters, ['pending' => $invoicePendingOnly ? null : '1']);
             $invoiceToggleAutomatic = array_replace($invoiceFilters, ['automatic' => $invoiceAutomaticOnly ? null : '1']);
             $invoiceClearPaymentStatus = array_replace($invoiceFilters, ['payment_status' => null]);
-            $invoiceClearSearch = array_replace($invoiceFilters, ['q' => null, 'from' => null, 'to' => null]);
+            $invoiceClearSearch = array_replace($invoiceFilters, ['q' => null, 'from' => null, 'to' => null, 'company' => null]);
             $invoicePaymentCodes = array_flip(App\InvoiceRepository::PAYMENT_METHODS);
             ?>
-            <?php if (!$invoiceDistributionArea): ?><section class="report-intro"><p>Facturas guardadas en la tabla original, con emisor, receptor, relación de pago y estado fiscal.</p></section><?php endif; ?>
-            <section class="panel">
-                <div class="panel-heading list-tools">
+            <section class="panel invoice-list" data-invoice-list>
+                <div class="panel-heading list-tools invoice-list-heading">
                     <div>
-                        <p class="eyebrow">Facturación</p>
-                        <h2><?= $invoicePendingOnly ? 'Facturas pendientes de timbrado' : 'Facturas' ?></h2>
+                        <h2><?= $invoicePendingOnly ? 'Facturas pendientes de timbrado' : 'Listado de facturas' ?></h2>
                         <p class="panel-copy">
                             <?= $invoicePendingOnly
-                                ? number_format($invoicePendingCount) . ' pendientes de timbrado'
-                                : number_format(count($invoiceResult['rows'])) . ' resultados en esta página' ?>
+                                ? ($invoicePendingCount === 1 ? '1 pendiente de timbrado' : number_format($invoicePendingCount) . ' pendientes de timbrado')
+                                : (count($invoiceResult['rows']) === 1 ? '1 resultado en esta página' : count($invoiceResult['rows']) . ' resultados en esta página') ?>
                         </p>
                     </div>
-                    <form method="get" class="report-filters document-filters">
+                    <div class="invoice-list-actions">
+                        <a class="button" href="?<?= e(http_build_query($invoiceFilters + ['export' => 'xlsx'])) ?>">Exportar a Excel</a>
+                        <button class="button" type="button" data-archive-start aria-expanded="false" aria-controls="invoiceArchive" hidden>
+                            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="4"/><path d="m7 12 3 3 7-7"/></svg>
+                            Seleccionar facturas
+                        </button>
+                    </div>
+                </div>
+                <form method="get" class="report-filters document-filters invoice-list-filters">
                         <input type="hidden" name="invoice" value="<?= e($invoiceView) ?>">
                         <?php if ($invoicePendingOnly): ?><input type="hidden" name="pending" value="1"><?php endif; ?>
                         <?php if ($invoiceAutomaticOnly): ?><input type="hidden" name="automatic" value="1"><?php endif; ?>
+                        <div class="invoice-list-query">
+                            <label><span>Emisor</span>
+                                <select name="company" aria-label="Emisor">
+                                    <option value="">Todas las empresas</option>
+                                    <?php foreach ($invoiceIssuers as $issuer): ?>
+                                        <option value="<?= e($issuer['id']) ?>" <?= $invoiceCompanyId === (int) $issuer['id'] ? 'selected' : '' ?>><?= e($issuer['razon']) ?><?= trim((string) $issuer['rfc']) !== '' ? ' · ' . e($issuer['rfc']) : '' ?></option>
+                                    <?php endforeach; ?>
+                                </select>
+                            </label>
+                            <label><span>Buscar facturas</span><input type="search" name="q" value="<?= e($invoiceSearch) ?>" placeholder="Folio, UUID, cliente o monto…"></label>
+                            <div class="invoice-date-range">
+                                <label><span>Desde</span><input type="date" name="from" value="<?= e($invoiceFrom) ?>"></label>
+                                <label><span>Hasta</span><input type="date" name="to" value="<?= e($invoiceTo) ?>"></label>
+                            </div>
+                            <button class="button primary document-search-submit" type="submit">Filtrar</button>
+                        </div>
                         <fieldset class="movement-segment-filter">
                             <legend>Método de pago</legend>
                             <div class="movement-document-segments">
@@ -2351,21 +2406,33 @@ $passkeys = $securityModule ? passkey_repository()->publicCredentialsForUser(cur
                                 <?php endforeach; ?>
                             </div>
                         </fieldset>
-                        <input type="search" name="q" value="<?= e($invoiceSearch) ?>" placeholder="Folio, UUID, cliente o monto…" aria-label="Buscar facturas">
-                        <div class="invoice-date-range">
-                            <label><span>Desde</span><input type="date" name="from" value="<?= e($invoiceFrom) ?>"></label>
-                            <label><span>Hasta</span><input type="date" name="to" value="<?= e($invoiceTo) ?>"></label>
+                        <div class="invoice-list-toggles">
+                            <a class="button<?= $invoicePendingOnly ? ' primary' : '' ?>" href="?<?= e(http_build_query($invoiceToggleFilters)) ?>"><?= $invoicePendingOnly ? 'Quitar pendientes' : 'Pendientes (' . number_format($invoicePendingCount) . ')' ?></a>
+                            <?php if (!$invoiceDistributionArea): ?><a class="button<?= $invoiceAutomaticOnly ? ' primary' : '' ?>" href="?<?= e(http_build_query($invoiceToggleAutomatic)) ?>"><?= $invoiceAutomaticOnly ? 'Quitar automáticas' : 'Solo automáticas' ?></a><?php endif; ?>
+                            <?php if ($invoicePaymentStatus !== ''): ?><a class="button subtle" href="?<?= e(http_build_query($invoiceClearPaymentStatus)) ?>">Quitar filtro de saldo</a><?php endif; ?>
+                            <?php if ($invoiceCompanyId || $invoiceSearch !== '' || $invoiceFrom !== '' || $invoiceTo !== ''): ?><a class="button subtle" href="?<?= e(http_build_query($invoiceClearSearch)) ?>">Limpiar</a><?php endif; ?>
                         </div>
-                        <button class="button primary document-search-submit" type="submit">Filtrar</button>
-                        <a class="button" href="?<?= e(http_build_query($invoiceToggleFilters)) ?>"><?= $invoicePendingOnly ? 'Quitar filtro de pendientes' : 'Ver facturas pendientes (' . number_format($invoicePendingCount) . ')' ?></a>
-                        <?php if (!$invoiceDistributionArea): ?><a class="button<?= $invoiceAutomaticOnly ? ' primary' : '' ?>" href="?<?= e(http_build_query($invoiceToggleAutomatic)) ?>"><?= $invoiceAutomaticOnly ? 'Quitar filtro de automáticas' : 'Solo automáticas' ?></a><?php endif; ?>
-                        <?php if ($invoicePaymentStatus !== ''): ?><a class="button subtle" href="?<?= e(http_build_query($invoiceClearPaymentStatus)) ?>">Quitar filtro de saldo</a><?php endif; ?>
-                        <a class="button" href="?<?= e(http_build_query($invoiceFilters + ['export' => 'xlsx'])) ?>">Exportar a Excel</a>
-                        <?php if ($invoiceSearch !== '' || $invoiceFrom !== '' || $invoiceTo !== ''): ?><a class="button subtle" href="?<?= e(http_build_query($invoiceClearSearch)) ?>">Limpiar</a><?php endif; ?>
-                    </form>
+                </form>
+                <div id="invoiceArchive" class="invoice-archive" hidden
+                     data-limit="<?= App\InvoiceArchiveService::MAX_INVOICES ?>"
+                     data-scope="<?= e(hash('sha256', csrf_token() . http_build_query($invoiceFilters))) ?>">
+                    <input type="hidden" name="csrf_token" value="<?= e(csrf_token()) ?>">
+                    <label><input type="checkbox" data-archive-all> Seleccionar esta página</label>
+                    <div class="invoice-archive-copy">
+                        <strong data-archive-count aria-live="polite"></strong>
+                        <span>Hasta <?= App\InvoiceArchiveService::MAX_INVOICES ?> facturas. Sin timbre, se incluyen el PDF y el XML previos.</span>
+                    </div>
+                    <div class="invoice-list-actions">
+                        <button type="button" class="button" data-archive-cancel>Cancelar</button>
+                        <button type="button" class="button primary" data-archive-download disabled>Descargar ZIP</button>
+                    </div>
                 </div>
+                <p class="invoice-archive-message" data-archive-message role="status" hidden></p>
                 <div class="table-wrap"<?= $invoiceDistributionArea ? ' tabindex="0" role="region" aria-label="Facturas del área de desahogo"' : '' ?>><table class="movement-table invoice-table document-table<?= $invoiceDistributionArea ? ' distribution-invoice-table' : '' ?>"><thead><tr><th>ID / folio</th><th>Emisor</th><th>Receptor</th><th>Pago</th><th>Saldo pendiente</th><th>Total</th><th>Fecha</th><th>Estado fiscal / acciones</th></tr></thead><tbody><?php foreach ($invoiceResult['rows'] as $row): ?><?php $invoiceStamped = trim((string) ($row['uuid'] ?? '')) !== ''; $distributionPending = App\InvoiceDistributionService::pending($row); $canStampInvoice = !$distributionPending && ($clientPortal === null || $clientPortal->canIssue((int) $row['company_id'])); ?><tr data-record-row data-record-kind="invoice" data-record-id="<?= e($row['id']) ?>">
-                    <td><span class="movement-cell-main">#<?= e($row['id']) ?></span><span class="movement-cell-secondary"><?= e(($row['serie'] ?? '') . ($row['folio'] ?? '')) ?></span></td>
+                    <td><div class="invoice-list-id">
+                        <input type="checkbox" data-archive-item value="<?= e($row['id']) ?>" aria-label="Seleccionar factura #<?= e($row['id']) ?>" hidden>
+                        <div><span class="movement-cell-main">#<?= e($row['id']) ?></span><span class="movement-cell-secondary"><?= e(($row['serie'] ?? '') . ($row['folio'] ?? '')) ?></span></div>
+                    </div></td>
                     <td><span class="movement-cell-main"><?= e($row['empresa']) ?></span><span class="movement-cell-secondary"><?= e($row['usuario']) ?></span></td>
                     <td><span class="movement-cell-main"><?= e($row['cliente']) ?></span><span class="movement-cell-secondary"><?= e($row['rfc']) ?> · <?= e($row['receptor']) ?></span></td>
                     <td>
@@ -2380,7 +2447,7 @@ $passkeys = $securityModule ? passkey_repository()->publicCredentialsForUser(cur
                             <?php if ($methodCode !== ''): ?><strong class="invoice-payment-method-code"><?= e($methodCode) ?></strong><?php endif; ?>
                             <?= e($methodLabel) ?>
                         </span>
-                        <span class="movement-cell-secondary"><?= e($row['forma_pago']) ?> · <?= e($row['status_pago']) ?></span>
+                        <span class="movement-cell-secondary"><?= e(implode(' · ', array_filter([$row['forma_pago'], $row['status_pago']]))) ?></span>
                     </td>
                     <td>
                         <span class="movement-cell-main"><?= $row['payment_state'] === 'settled' ? 'Liquidada' : e(report_value($row['saldo_pendiente'], 'money')) ?></span>
@@ -6403,6 +6470,7 @@ $passkeys = $securityModule ? passkey_repository()->publicCredentialsForUser(cur
 <script src="<?= e(versioned_asset('assets/chat.js')) ?>"></script>
 <script src="assets/company-directory.js"></script>
 <script src="<?= e(versioned_asset('assets/searchable-select.js')) ?>"></script>
+<?php if ($invoiceListView): ?><script src="<?= e(versioned_asset('assets/invoice-list.js')) ?>"></script><?php endif; ?>
 <?php if ($invoiceView === 'desahogo'): ?><script src="<?= e(versioned_asset('assets/invoice-distribution.js')) ?>"></script><?php endif; ?>
 <script src="<?= e(versioned_asset('assets/manual-email.js')) ?>"></script>
 <?php if ($movementKey === 'notificador'): ?><script src="assets/payment-notifier.js"></script><?php endif; ?>

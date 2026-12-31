@@ -26,6 +26,15 @@ final class InvoiceRepository
             INNER JOIN claves_cortas cc ON cc.id = f.id_clave_corta';
     }
 
+    public function issuers(): array
+    {
+        // En el portal también se consultan facturas de emisoras históricas de la cartera.
+        $scope = $this->portal === null ? '' : ' AND EXISTS (SELECT 1 FROM facturas f
+            WHERE f.razon = e.id' . $this->portal->scope('f.nombre') . ')';
+        return $this->pdo->query("SELECT e.id, e.razon, e.rfc FROM empresas e
+            WHERE e.id <> 132 {$scope} ORDER BY e.razon, e.id")->fetchAll();
+    }
+
     private function listConditions(
         string $search,
         string $dateFrom,
@@ -34,7 +43,8 @@ final class InvoiceRepository
         bool $automaticOnly,
         string $paymentStatus = '',
         string $paymentMethod = '',
-        ?int $createdBy = null
+        ?int $createdBy = null,
+        ?int $companyId = null
     ): array {
         $where = 'WHERE f.razon <> 132';
         $where .= $this->portal?->scope('f.nombre') ?? '';
@@ -49,6 +59,10 @@ final class InvoiceRepository
         }
         [$paymentJoins, $paymentState, $pendingBalance] = $this->paymentBalanceSql();
         $params = [];
+        if ($companyId !== null) {
+            $where .= ' AND f.razon = :company_id';
+            $params['company_id'] = $companyId;
+        }
         if ($createdBy !== null) {
             $where .= ' AND f.usuario_crea = :created_by';
             $params['created_by'] = $createdBy;
@@ -122,9 +136,10 @@ final class InvoiceRepository
         bool $automaticOnly = false,
         string $paymentStatus = '',
         string $paymentMethod = '',
-        ?int $createdBy = null
+        ?int $createdBy = null,
+        ?int $companyId = null
     ): int {
-        [$where, $params, $paymentJoins] = $this->listConditions($search, $dateFrom, $dateTo, true, $automaticOnly, $paymentStatus, $paymentMethod, $createdBy);
+        [$where, $params, $paymentJoins] = $this->listConditions($search, $dateFrom, $dateTo, true, $automaticOnly, $paymentStatus, $paymentMethod, $createdBy, $companyId);
         $query = $this->pdo->prepare('SELECT COUNT(*) FROM facturas f ' . self::catalogJoins()
             . ($paymentStatus !== '' ? $paymentJoins : '') . ' ' . $where);
         $query->execute($params);
@@ -141,10 +156,11 @@ final class InvoiceRepository
         bool $automaticOnly = false,
         string $paymentStatus = '',
         string $paymentMethod = '',
-        ?int $createdBy = null
+        ?int $createdBy = null,
+        ?int $companyId = null
     ): array {
         [$where, $params, $paymentJoins, $paymentState, $pendingBalance] =
-            $this->listConditions($search, $dateFrom, $dateTo, $pendingStampOnly, $automaticOnly, $paymentStatus, $paymentMethod, $createdBy);
+            $this->listConditions($search, $dateFrom, $dateTo, $pendingStampOnly, $automaticOnly, $paymentStatus, $paymentMethod, $createdBy, $companyId);
         $joins = ' FROM facturas f ' . self::catalogJoins() . '
             LEFT JOIN formas_pago fp ON fp.id = f.forma_pago
             LEFT JOIN metodos_pago mp ON mp.id = f.metodo_pago
@@ -189,17 +205,39 @@ final class InvoiceRepository
         bool $automaticOnly = false,
         string $paymentStatus = '',
         string $paymentMethod = '',
-        ?int $createdBy = null
+        ?int $createdBy = null,
+        ?int $companyId = null
     ): array
     {
-        if ($createdBy === null && !$pendingStampOnly && !$automaticOnly && $paymentStatus === '' && !isset(self::PAYMENT_METHODS[$paymentMethod])
+        if ($createdBy === null && $companyId === null && !$pendingStampOnly && !$automaticOnly && $paymentStatus === '' && !isset(self::PAYMENT_METHODS[$paymentMethod])
             && $search === '' && $dateFrom === '' && $dateTo === '') {
             $today = new \DateTimeImmutable('today');
             $dateFrom = $today->modify('-9 days')->format('Y-m-d');
             $dateTo = $today->format('Y-m-d');
         }
 
-        return $this->page($search, 1, 10000, $dateFrom, $dateTo, $pendingStampOnly, $automaticOnly, $paymentStatus, $paymentMethod, $createdBy)['rows'];
+        return $this->page($search, 1, 10000, $dateFrom, $dateTo, $pendingStampOnly, $automaticOnly, $paymentStatus, $paymentMethod, $createdBy, $companyId)['rows'];
+    }
+
+    public function archiveRows(array $ids, int $operatorId, ?int $createdBy, ?int $companyId): array
+    {
+        [$where, $params] = $this->listConditions('', '', '', false, false, createdBy: $createdBy, companyId: $companyId);
+        if ($this->portal === null) {
+            $access = ChatAccess::load($this->pdo, $operatorId);
+            $where .= ' AND ' . $access->conditions('f.razon', 'f.nombre', $params, false);
+        }
+        $keys = [];
+        foreach ($ids as $id) {
+            $keys[] = ChatAccess::bind($params, $id);
+        }
+        $query = $this->pdo->prepare('SELECT f.id, f.serie, f.folio, f.uuid, f.xml_firmado FROM facturas f '
+            . self::catalogJoins() . ' ' . $where . ' AND f.id IN (' . implode(',', $keys) . ') ORDER BY f.id');
+        $query->execute($params);
+        $rows = $query->fetchAll();
+        if (count($rows) !== count($ids)) {
+            throw new RuntimeException('Alguna factura ya no está disponible en este listado. Actualiza la selección.');
+        }
+        return $rows;
     }
 
     private static function numericSearchValue(string $value): ?float

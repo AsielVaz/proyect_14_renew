@@ -11,8 +11,6 @@ use Throwable;
 final class InvoiceEmailService
 {
     private const API_URL = 'https://mandrillapp.com/api/1.4/messages/send';
-    private const SYSTEM14_XML_URL = 'https://ultra.sistema14.com/api/gateWayFactura.php?factura=';
-    private const SYSTEM14_PRE_XML_URL = 'https://ultra.sistema14.com/api/xml/sinfirma/XML-factura-';
 
     public function __construct(
         private readonly PDO $pdo,
@@ -206,19 +204,7 @@ final class InvoiceEmailService
         $uuid = trim((string) ($invoice['uuid'] ?? ''));
         if ($invoiceId <= 0) return null;
         if (function_exists('curl_init')) {
-            $url = $preliminary ? self::SYSTEM14_PRE_XML_URL . $invoiceId . '.xml' : self::SYSTEM14_XML_URL . $invoiceId;
-            $handle = curl_init($url);
-            curl_setopt_array($handle, [
-                CURLOPT_RETURNTRANSFER => true,
-                CURLOPT_CONNECTTIMEOUT => 12,
-                CURLOPT_TIMEOUT => 60,
-                CURLOPT_FOLLOWLOCATION => true,
-                CURLOPT_MAXREDIRS => 3,
-                CURLOPT_PROTOCOLS => CURLPROTO_HTTPS,
-                CURLOPT_REDIR_PROTOCOLS => CURLPROTO_HTTPS,
-                CURLOPT_HTTPHEADER => ['Accept: application/xml, text/xml;q=0.9, */*;q=0.2'],
-                CURLOPT_USERAGENT => 'Sistema14-InvoiceMailer/1.0',
-            ]);
+            $handle = InvoiceXmlSource::request($invoiceId, $preliminary);
             $body = curl_exec($handle);
             $status = (int) curl_getinfo($handle, CURLINFO_RESPONSE_CODE);
             $error = curl_error($handle);

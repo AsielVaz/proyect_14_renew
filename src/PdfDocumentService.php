@@ -13,6 +13,16 @@ final class PdfDocumentService
     private const LEFT = 14.0;
     private const CONTENT = 188.0;
 
+    /** @var array<string, ?string> Archivos temporales reutilizables durante esta petición. */
+    private array $remoteLogos = [];
+
+    public function __destruct()
+    {
+        foreach ($this->remoteLogos as $path) {
+            if ($path !== null) @unlink($path);
+        }
+    }
+
     public function __construct(private readonly PDO $pdo)
     {
         if (!class_exists(\FPDF::class, true)) {
@@ -185,14 +195,10 @@ final class PdfDocumentService
     {
         $logo = $this->logoPath($company['logo'] ?? null);
         if ($logo !== null) {
-            try {
-                [$width, $height] = getimagesize($logo['path']) ?: [0, 0];
-                if ($width > 0 && $height > 0) {
-                    $ratio = min(68.0 / $width, 38.0 / $height);
-                    $pdf->Image($logo['path'], 10, 3, $width * $ratio, $height * $ratio);
-                }
-            } finally {
-                if ($logo['temporary']) @unlink($logo['path']);
+            [$width, $height] = getimagesize($logo) ?: [0, 0];
+            if ($width > 0 && $height > 0) {
+                $ratio = min(68.0 / $width, 38.0 / $height);
+                $pdf->Image($logo, 10, 3, $width * $ratio, $height * $ratio);
             }
         } else {
             $pdf->SetFont('Arial', 'B', 14);
@@ -351,24 +357,15 @@ final class PdfDocumentService
         $pdf = $this->document('Documento fiscal - ' . $author, $author);
         $logo = $this->logoPath($row['logo'] ?? null);
         if ($logo !== null) {
-            $logoPath = $logo['path'];
-            try {
-                [$width, $height] = getimagesize($logoPath) ?: [0, 0];
-                if ($width > 0 && $height > 0) {
-                    // El encabezado reserva toda la columna izquierda para el logo.
-                    // Algunos logotipos incluyen margen blanco interno, por eso
-                    // se escala hasta el límite seguro sin invadir los datos del emisor.
-                    $maxWidth = 68.0;
-                    $maxHeight = 42.0;
-                    $ratio = min($maxWidth / $width, $maxHeight / $height);
-                    $drawWidth = $width * $ratio;
-                    $drawHeight = $height * $ratio;
-                    $pdf->Image($logoPath, 8, 1 + ($maxHeight - $drawHeight) / 2, $drawWidth, $drawHeight);
-                }
-            } finally {
-                if ($logo['temporary']) {
-                    @unlink($logoPath);
-                }
+            [$width, $height] = getimagesize($logo) ?: [0, 0];
+            if ($width > 0 && $height > 0) {
+                // Reservar el espacio del logotipo sin invadir los datos del emisor.
+                $maxWidth = 68.0;
+                $maxHeight = 42.0;
+                $ratio = min($maxWidth / $width, $maxHeight / $height);
+                $drawWidth = $width * $ratio;
+                $drawHeight = $height * $ratio;
+                $pdf->Image($logo, 8, 1 + ($maxHeight - $drawHeight) / 2, $drawWidth, $drawHeight);
             }
         } elseif ($senderName === null) {
             $pdf->SetFont('Arial', 'B', 14);
@@ -1048,22 +1045,23 @@ final class PdfDocumentService
     }
 
     /** @return array{path:string, temporary:bool}|null */
-    private function logoPath(?string $value): ?array
+    private function logoPath(?string $value): ?string
     {
         $value = trim((string) $value);
         if ($value === '') return null;
 
-        $remote = $this->downloadLogo(company_asset_url($value));
-        if ($remote !== null) {
-            return ['path' => $remote, 'temporary' => true];
+        $url = company_asset_url($value);
+        if (!array_key_exists($url, $this->remoteLogos)) {
+            $this->remoteLogos[$url] = $this->downloadLogo($url);
         }
+        if ($this->remoteLogos[$url] !== null) return $this->remoteLogos[$url];
 
         $path = preg_replace('#^https?://[^/]+/#i', '', $value) ?? $value;
         $path = ltrim(str_replace('\\', '/', $path), '/');
         $workspace = dirname((string) (realpath(APP_ROOT) ?: APP_ROOT));
         foreach ([$workspace . '/sistema/' . $path, $workspace . '/sistema/img/' . basename($path)] as $candidate) {
             if (is_file($candidate) && in_array(strtolower(pathinfo($candidate, PATHINFO_EXTENSION)), ['png', 'jpg', 'jpeg'], true)) {
-                return ['path' => $candidate, 'temporary' => false];
+                return $candidate;
             }
         }
         return null;
